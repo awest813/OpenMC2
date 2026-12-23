@@ -110,6 +110,14 @@ int main(int argc, char** argv)
     glewExperimental = GL_TRUE;
     glewInit();
     while (glGetError() != GL_NO_ERROR) {}
+    printf("OpenGL %s, %s\n", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
+    // Without a driver Windows gives an OpenGL 1.1 context whatever was asked for. The game can't run on
+    // it, and only OpenGL 3.0 and later guarantee that RGBA8 and RGB8 textures are stored exactly
+    if (!GLEW_VERSION_3_3) {
+        printf("skipped, OpenGL 3.3 is needed\n");
+        SDL_Quit();
+        return 77;
+    }
 
     doctest::Context doctest_context;
     doctest_context.applyCommandLine(argc, argv);

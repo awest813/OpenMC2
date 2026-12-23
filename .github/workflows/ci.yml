@@ -115,7 +115,7 @@ jobs:
         run: cmake --build --preset windows-msvc-release -- /m
 
       - name: Test
-        run: ctest --test-dir build/windows-msvc -C RelWithDebInfo --output-on-failure
+        run: ctest --test-dir build/windows-msvc -C RelWithDebInfo --output-on-failure --verbose
 
       - name: Collect binaries
         shell: pwsh
