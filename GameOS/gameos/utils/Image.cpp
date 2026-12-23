@@ -156,7 +156,10 @@ bool Image::loadTGA(FILE* file)
 {
 	TGAHeader header;
 
-	fread(&header, sizeof(header), 1, file);
+	if (fread(&header, sizeof(header), 1, file) != 1) {
+		fclose(file);
+		return false;
+	}
 	// Skip past the description if there's any
 	if (header.descLen) fseek(file, header.descLen, SEEK_CUR);
 
@@ -394,8 +397,7 @@ bool Image::loadBMP(FILE* file)
 {
 	// Read the header
 	BMPHeader header;
-	fread(&header, sizeof(header), 1, file);
-	if (header.bfType != 0x4D42){
+	if (fread(&header, sizeof(header), 1, file) != 1 || header.bfType != 0x4D42){
 		fclose(file);
 		return false;
 	}

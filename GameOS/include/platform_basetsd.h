@@ -18,8 +18,8 @@ typedef unsigned int ULONG32, *PULONG32;
 typedef unsigned int DWORD32, *PDWORD32;
 typedef unsigned int UINT32, *PUINT32;
 
-typedef  int INT_PTR, *PINT_PTR;
-typedef  unsigned int UINT_PTR, *PUINT_PTR;
+typedef  long INT_PTR, *PINT_PTR;
+typedef  unsigned long UINT_PTR, *PUINT_PTR;
 typedef  long LONG_PTR, *PLONG_PTR;
 typedef  unsigned long ULONG_PTR, *PULONG_PTR;
 typedef unsigned short UHALF_PTR, *PUHALF_PTR;

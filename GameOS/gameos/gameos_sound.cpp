@@ -68,6 +68,16 @@ class gosStreamedAudio {
         SDL_AudioStream* stream_;
 };
 
+// Panning is a balance control like DirectSound's: centre plays both sides at full level (so sounds that
+// are not panned are untouched), panning to one side only turns the other side down.
+// SDL_mixer forgets a channel's panning whenever a sound on it ends, so this is called before every play.
+static void applyPanning(int channel, float pan)
+{
+    const float left = pan > 0.0f ? 1.0f - pan : 1.0f;
+    const float right = pan < 0.0f ? 1.0f + pan : 1.0f;
+    Mix_SetPanning(channel, (Uint8)(left * 255.0f + 0.5f), (Uint8)(right * 255.0f + 0.5f));
+}
+
 class SoundEngine {
 
     public:
@@ -634,20 +644,8 @@ void __stdcall gosAudio_SetChannelSlider( int Channel, enum gosAudio_Properties 
         }
         case gosAudio_Panning:
         {
-            ci->fPanning = value1; // -1 ... +1
-            // TODO: looks like panning sets level of volume in channels (like max. posssible)
-            // so if we set Panning(0,0) and then changes volume, we will not hear anyting!
-            // probably we need to uodate panning each time we set volume...  
-            // like check dwProperties if panning property allocated and then do our dirty stuff
-            /*
-            uint8_t cur_volume = (uint8_t)(2*ci->fVolume * MAX_VOLUME);
-            float t = (0.5f * ci->fPanning + 0.5f);
-            t = t < 0.0f ? 0.0f : t;
-            t = t > 1.0f ? 1.0f : t;
-            uint8_t right = (uint8_t)(t*cur_volume);
-            Mix_SetPanning(Channel, cur_volume - right, right);
-            printf("Mix_SetPanning(%d, %d, %d)\n", Channel, cur_volume-right, right);
-            */
+            ci->fPanning = clamp(value1, -1.0f, 1.0f); // -1 left ... +1 right
+            applyPanning(Channel, ci->fPanning);
             break;
         }
         case gosAudio_Frequency:
@@ -704,6 +702,9 @@ void __stdcall gosAudio_SetChannelPlayMode( int Channel, enum gosAudio_PlayMode 
             gosAudio* audio = (gosAudio*)ci->hAudio;
             if(audio) {
                 int loops = ci->ePlayMode == gosAudio_Loop  ? -1 : 0;
+                // stop the old sound first: replacing it would drop the panning set here
+                Mix_HaltChannel(Channel);
+                applyPanning(Channel, ci->fPanning);
                 Mix_PlayChannel(Channel, &audio->mix_chunk_, loops);
             }
             break;

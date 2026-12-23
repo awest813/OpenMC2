@@ -13,7 +13,8 @@
 
 //---------------------------------------------------------------------------
 typedef unsigned char* MemoryPtr;
-size_t LZDecomp (MemoryPtr dest, MemoryPtr src, size_t srcLen);
+// returns 0 on errors, also when the data does not fit into destSize bytes
+size_t LZDecomp (MemoryPtr dest, MemoryPtr src, size_t srcLen, size_t destSize = (size_t)-1);
 size_t LZCompress (MemoryPtr dest,  MemoryPtr src, size_t len);
 
 //---------------------------------------------------------------------------

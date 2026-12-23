@@ -42,6 +42,9 @@ jobs:
       - name: Test
         run: ctest --test-dir build/relwithdebinfo --output-on-failure
 
+      - name: OpenGL tests (Xvfb, software OpenGL)
+        run: MC2_GL_DEBUG=1 xvfb-run -a -s "-screen 0 1280x1024x24" build/relwithdebinfo/out/tests/mc2_gl_tests
+
       - name: Startup smoke test (Xvfb, software OpenGL)
         run: tests/smoke_startup.sh build/relwithdebinfo/mc2 build/relwithdebinfo/out/res/libmc2res_64.so
 
@@ -79,7 +82,7 @@ jobs:
         run: cmake --preset asan
 
       - name: Build tests
-        run: cmake --build --preset asan --target mc2_tests
+        run: cmake --build --preset asan --target mc2_tests mc2_gl_tests
 
       - name: Test
         run: ctest --test-dir build/asan --output-on-failure

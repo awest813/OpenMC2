@@ -48,3 +48,18 @@ TEST_CASE("LZ: compressible data shrinks and round-trips")
 
     CHECK(roundtrip(src) == src);
 }
+
+TEST_CASE("LZ: decompression stops at the end of the destination")
+{
+    std::vector<unsigned char> src(50000, 'x');
+    std::vector<unsigned char> compressed(src.size() * 2);
+    const size_t compressed_size = LZCompress(compressed.data(), src.data(), src.size());
+
+    std::vector<unsigned char> dest(src.size() + 1, 0xee);
+    CHECK(LZDecomp(dest.data(), compressed.data(), compressed_size, src.size()) == src.size());
+    CHECK(dest.back() == 0xee);
+
+    dest.assign(src.size(), 0xee);
+    CHECK(LZDecomp(dest.data(), compressed.data(), compressed_size, src.size() - 1) == 0);
+    CHECK(dest.back() == 0xee);
+}

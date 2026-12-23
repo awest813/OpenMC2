@@ -1,6 +1,8 @@
 #include "doctest/doctest.h"
 
 #include "gameos.hpp"
+#include "mclib.h"
+#include "mathfunc.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mixer.h>
@@ -98,5 +100,89 @@ TEST_CASE("Audio: resources that were never assigned to a channel can be destroy
         REQUIRE(res != NULL);
         gosAudio_DestroyResource(&res);
         CHECK(res == NULL);
+    }
+}
+
+namespace {
+
+struct Capture { double left = 0.0, right = 0.0; };
+
+void SDLCALL capture_mix(void* udata, Uint8* stream, int len)
+{
+    Capture* c = (Capture*)udata;
+    const int16_t* s = (const int16_t*)stream;
+    for (int i = 0; i + 1 < len / 2; i += 2) {
+        c->left += std::abs((double)s[i]);
+        c->right += std::abs((double)s[i + 1]);
+    }
+}
+
+// plays the resource on the channel and measures how loud each side of the mixed output is
+Capture play_and_measure(int channel, HGOSAUDIO res)
+{
+    Capture c;
+    gosAudio_AssignResourceToChannel(channel, res);
+    Mix_SetPostMix(capture_mix, &c);
+    gosAudio_SetChannelPlayMode(channel, gosAudio_Loop);
+    SDL_Delay(200);
+    Mix_SetPostMix(NULL, NULL);
+    gosAudio_SetChannelPlayMode(channel, gosAudio_Stop);
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("Audio: panning turns down the opposite side only")
+{
+    AudioFixture audio;
+    REQUIRE(audio.ok);
+    HGOSAUDIO res = NULL;
+    gosAudio_CreateResource(&res, gosAudio_StreamedFile, "beep.wav");
+    REQUIRE(res != NULL);
+    gosAudio_SetChannelSlider(2, gosAudio_Volume, 1.0f);
+
+    Capture c = play_and_measure(2, res);
+    REQUIRE(c.left > 0.0);
+    CHECK(c.left == c.right);
+
+    gosAudio_SetChannelSlider(2, gosAudio_Panning, 1.0f);
+    c = play_and_measure(2, res);
+    CHECK(c.left == 0.0);
+    CHECK(c.right > 0.0);
+
+    // SDL_mixer drops the panning when a sound ends, it has to survive a replay
+    c = play_and_measure(2, res);
+    CHECK(c.left == 0.0);
+
+    gosAudio_SetChannelSlider(2, gosAudio_Panning, -0.5f);
+    c = play_and_measure(2, res);
+    CHECK(c.right / c.left == doctest::Approx(0.5).epsilon(0.02));
+
+    gosAudio_SetChannelSlider(2, gosAudio_Panning, 0.0f);
+    c = play_and_measure(2, res);
+    CHECK(c.left > 0.0);
+    CHECK(c.left == c.right);
+
+    gosAudio_DestroyResource(&res);
+}
+
+TEST_CASE("Audio: sounds on the right of the screen pan right at every camera rotation")
+{
+    for (float rot = -180.0f; rot <= 180.0f; rot += 15.0f) {
+        CAPTURE(rot);
+        // where Camera::moveRight/moveUp move the camera
+        Stuff::Vector3D right(-1.0f, 0.0f, 0.0f), up(0.0f, -1.0f, 0.0f);
+        OppRotate(right, rot);
+        OppRotate(up, rot);
+
+        // eye - sound position, for sounds 100 units away
+        Stuff::Vector3D offset;
+        offset.Multiply(right, -100.0f);
+        CHECK(stereoPan(offset, rot, 200.0f) == doctest::Approx(0.5f));
+        CHECK(stereoPan(offset, rot, 50.0f) == 1.0f);
+        offset.Multiply(right, 100.0f);
+        CHECK(stereoPan(offset, rot, 200.0f) == doctest::Approx(-0.5f));
+        offset.Multiply(up, -100.0f);
+        CHECK(std::abs(stereoPan(offset, rot, 200.0f)) < 1e-4f);
     }
 }

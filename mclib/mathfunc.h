@@ -94,6 +94,9 @@ void RotateLight (Stuff::Vector3D &vec, float angle);
 
 void OppRotate (Stuff::Vector3D &vec, float angle);
 
+//Where in the stereo field (-1 left, 0 center, 1 right) to play a sound.  eyeToSound is eye position - sound position
+float stereoPan (Stuff::Vector3D eyeToSound, float cameraRotation, float fullPanDistance);
+
 float distance_from (Stuff::Vector3D &v1, Stuff::Vector3D &v2);
 
 float my_acos (float val);

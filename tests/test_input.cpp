@@ -198,3 +198,71 @@ TEST_CASE("Input: mouse position and deltas are in the game's coordinates when t
 
     Environment.screenWidth = Environment.screenHeight = 0;
 }
+
+namespace {
+
+// SDL knows the characters of the keys only once video is initialized; no display needed
+struct KeymapFixture {
+    bool ok;
+    KeymapFixture()
+    {
+        SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+        ok = SDL_VideoInit(NULL) == 0;
+    }
+    ~KeymapFixture() { SDL_VideoQuit(); }
+};
+
+// presses and releases a key that types the given text (NULL: no text event)
+DWORD type_key(SDL_Scancode sc, const char* text)
+{
+    SDL_Event down = key_event(SDL_KEYDOWN, sc);
+    SDL_Event up = key_event(SDL_KEYUP, sc);
+    input::handleKeyEvent(&down);
+    if (text) {
+        SDL_Event e;
+        memset(&e, 0, sizeof(e));
+        e.type = SDL_TEXTINPUT;
+        strncpy(e.text.text, text, sizeof(e.text.text) - 1);
+        input::handleTextEvent(&e);
+    }
+    input::handleKeyEvent(&up);
+    update_input();
+    const DWORD key = gos_GetKey();
+    update_input();
+    update_input();
+    return key;
+}
+
+} // namespace
+
+TEST_CASE("Input: typed characters come from the keyboard layout")
+{
+    KeymapFixture keymap;
+    REQUIRE(keymap.ok);
+    update_input();
+    update_input();
+    CHECK(type_key(SDL_SCANCODE_A, "a") == ((KEY_A << 8) | 'a'));
+    CHECK(type_key(SDL_SCANCODE_A, "A") == ((KEY_A << 8) | 'A')); // e.g. Caps Lock
+    CHECK(type_key(SDL_SCANCODE_7, "/") == ((KEY_7 << 8) | '/')); // Shift+7 on a German keyboard
+    CHECK(type_key(SDL_SCANCODE_KP_5, "5") == ((KEY_NUMPAD5 << 8) | '5'));
+    // keys without text work as before
+    CHECK(type_key(SDL_SCANCODE_RETURN, NULL) == ((KEY_RETURN << 8) | '\r'));
+    CHECK(type_key(SDL_SCANCODE_F1, NULL) == (KEY_F1 << 8));
+    // not ASCII: the game's strings can't hold it. And the character of an earlier press is gone
+    CHECK(type_key(SDL_SCANCODE_A, "\xc3\xa4") == ((KEY_A << 8) | 'a'));
+}
+
+TEST_CASE("Input: Shift without a text event uses the US layout")
+{
+    KeymapFixture keymap;
+    REQUIRE(keymap.ok);
+    update_input();
+    SDL_Event shift = key_event(SDL_KEYDOWN, SDL_SCANCODE_RSHIFT);
+    SDL_Event six = key_event(SDL_KEYDOWN, SDL_SCANCODE_6);
+    input::handleKeyEvent(&shift);
+    input::handleKeyEvent(&six);
+    update_input();
+    CHECK(gos_GetKey() == ((KEY_6 << 8) | '^')); // was ':'
+    update_input();
+    update_input();
+}

@@ -243,8 +243,12 @@ DWORD __stdcall gos_GetKey()
         SDL_Scancode sc = (SDL_Scancode)ki->first_pressed_;
         SDL_Keycode kc = SDL_GetKeyFromScancode(sc);
         unsigned char c = 0;
-        // check if it represents a character:
-        if(!(kc & SDLK_SCANCODE_MASK) && isascii(kc)) {
+        // the character the keyboard layout gives for the key, including Shift, AltGr and Caps Lock
+        if(ki->text_[sc]) {
+            c = ki->text_[sc];
+        }
+        // no text (control keys, Ctrl/Alt combinations): check if the key itself represents a character
+        else if(!(kc & SDLK_SCANCODE_MASK) && isascii(kc)) {
             c = (unsigned char)kc;
 
             // this is all hardcodede crap, mayeb will fix it later
@@ -268,7 +272,7 @@ DWORD __stdcall gos_GetKey()
                     case SDLK_3:        c = SDLK_HASH; break;
                     case SDLK_4:        c = SDLK_DOLLAR; break;
                     case SDLK_5:        c = 37; break; // %
-                    case SDLK_6:        c = SDLK_COLON; break;
+                    case SDLK_6:        c = SDLK_CARET; break;
                     case SDLK_7:        c = SDLK_AMPERSAND; break;
                     case SDLK_8:        c = SDLK_ASTERISK; break;
                     case SDLK_9:        c = SDLK_LEFTPAREN; break;
@@ -278,6 +282,11 @@ DWORD __stdcall gos_GetKey()
                     case SDLK_PERIOD:   c = SDLK_GREATER; break;
                     case SDLK_SLASH:    c = SDLK_QUESTION; break;
                     case SDLK_BACKSLASH:c = '|'; break;
+                    case SDLK_SEMICOLON:c = SDLK_COLON; break;
+                    case SDLK_QUOTE:    c = SDLK_QUOTEDBL; break;
+                    case SDLK_LEFTBRACKET:  c = '{'; break;
+                    case SDLK_RIGHTBRACKET: c = '}'; break;
+                    case SDLK_BACKQUOTE:c = '~'; break;
                     default: break;
                 }
             }

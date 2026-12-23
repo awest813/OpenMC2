@@ -19,10 +19,13 @@ MouseInfo::MouseInfo()
 KeyboardInfo::KeyboardInfo():
     key_pressed_(false),
     key_released_(false),
-    first_pressed_(-1)
+    first_pressed_(-1),
+    last_down_scancode_(-1)
 {
     memset(last_state_, 0, sizeof(last_state_));
     memset(pressed_since_update_, 0, sizeof(pressed_since_update_));
+    memset(text_, 0, sizeof(text_));
+    memset(pending_text_, 0, sizeof(pending_text_));
 }
 
 const MouseInfo* getMouseInfo() {
@@ -137,11 +140,21 @@ void handleKeyEvent(const SDL_Event* event) {
         const int sc = event->key.keysym.scancode;
         if(!event->key.repeat && sc >= 0 && sc < (int)sizeof(ki->pressed_since_update_))
             ki->pressed_since_update_[sc] = 1;
+        ki->last_down_scancode_ = sc;
     } else {
         ki->key_released_ = true;
     }
 
     ki->pressed_keysym_ = event->key.keysym;
+}
+
+void handleTextEvent(const SDL_Event* event) {
+    KeyboardInfo* ki = &g_keyboard_info;
+    // the game's strings and fonts are 8 bit, only plain ASCII means the same in all of them
+    const unsigned char c = (unsigned char)event->text.text[0];
+    const int sc = ki->last_down_scancode_;
+    if(c >= 0x20 && c < 0x7f && sc >= 0 && sc < (int)sizeof(ki->pending_text_))
+        ki->pending_text_[sc] = c;
 }
 
 void updateKeyboardState() {
@@ -152,6 +165,9 @@ void updateKeyboardState() {
     assert(array_len <= sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
 
     ki->first_pressed_ = -1;
+
+    memcpy(ki->text_, ki->pending_text_, sizeof(ki->text_));
+    memset(ki->pending_text_, 0, sizeof(ki->pending_text_));
 
     for(int i=0; i<array_len; ++i) {
 

@@ -70,6 +70,21 @@ void OppRotate (Stuff::Vector3D &vec, float angle)
 	vec.y += (tx * sine);
 }
 
+float stereoPan (Stuff::Vector3D eyeToSound, float cameraRotation, float fullPanDistance)
+{
+	//The camera's right is OppRotate(-X,cameraRotation) in the world (see Camera::moveRight), so undo that with Rotate.
+	//The original used OppRotate here: right with the camera at 0, but center at 45 and left and right swapped at 90.
+	Rotate(eyeToSound,cameraRotation);
+
+	float pan = eyeToSound.x / fullPanDistance;
+	if (pan > 1.0f)
+		pan = 1.0f;
+	else if (pan < -1.0f)
+		pan = -1.0f;
+
+	return pan;
+}
+
 float distance_from (Stuff::Vector3D &v1, Stuff::Vector3D &v2)
 {
 	Stuff::Vector3D result;

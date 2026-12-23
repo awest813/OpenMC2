@@ -49,6 +49,8 @@ Unit tests (in `tests/`) are built by default and run with:
 ```
 ctest --test-dir build/relwithdebinfo --output-on-failure
 ```
+`mc2_gl_tests` needs a display with OpenGL and is reported as skipped without one; use
+`xvfb-run -a` in front of `ctest` to run it on a machine without a screen.
 
 Or manually:
 ```

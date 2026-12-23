@@ -23,3 +23,10 @@ target_include_directories(mc2_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../thi
 target_link_libraries(mc2_tests mclib stuff gameos windows ZLIB::ZLIB ${SDL2_LIBRARIES} SDL2_mixer::SDL2_mixer GLEW::GLEW OpenGL::GL ${ADDITIONAL_LIBS})
 
 add_test(NAME mc2_tests COMMAND mc2_tests)
+
+# needs a display and OpenGL, skipped where there is none (CI runs it under Xvfb)
+add_executable(mc2_gl_tests test_gl_texture_lock.cpp)
+target_include_directories(mc2_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty")
+target_link_libraries(mc2_gl_tests gameos windows ${SDL2_LIBRARIES} SDL2_mixer::SDL2_mixer GLEW::GLEW OpenGL::GL ${ADDITIONAL_LIBS})
+add_test(NAME mc2_gl_tests COMMAND mc2_gl_tests)
+set_tests_properties(mc2_gl_tests PROPERTIES SKIP_RETURN_CODE 77)

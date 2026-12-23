@@ -1040,13 +1040,7 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, Stuff::Vector3D pos
 					return -1;		//Do not play sound.  TOO far away!!
 
 				//Figure out where in stereo field to play.
-				OppRotate(distance,eye->getRotation().y);
-
-				panVolume = distance.x / (FALLOFF_DISTANCE * 0.5f);
-				if (panVolume > 1.0f)
-					panVolume = 1.0f;
-				else if (panVolume < -1.0f)
-					panVolume = -1.0f;
+				panVolume = stereoPan(distance,eye->getRotation().y,FALLOFF_DISTANCE * 0.5f);
 			}
 
 			float vol = sounds[sampleId].volume * distanceVolume;

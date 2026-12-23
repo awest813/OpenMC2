@@ -7,8 +7,10 @@
 
 #include "test_utils.h"
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -205,4 +207,60 @@ TEST_CASE("PacketFile: raw, zlib and empty packets round-trip")
     CHECK(pak.getPacketSize() == 0);
 
     pak.close();
+}
+
+TEST_CASE("PacketFile: damaged files are rejected instead of read out of bounds")
+{
+    const std::vector<unsigned char> raw = test_utils::random_bytes(500, 3);
+    {
+        PacketFile pak;
+        REQUIRE(pak.create("damaged_src.pak") == NO_ERR);
+        pak.reserve(2);
+        pak.writePacket(0, (MemoryPtr)raw.data(), (unsigned int)raw.size(), STORAGE_TYPE_RAW);
+        pak.writePacket(1, (MemoryPtr)raw.data(), (unsigned int)raw.size(), STORAGE_TYPE_ZLIB);
+        pak.close();
+    }
+    std::vector<char> bytes;
+    {
+        std::ifstream in("damaged_src.pak", std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    // file layout: version, offset of the first packet, then one offset per packet
+    auto write_damaged = [&](size_t int_index, int32_t value) {
+        std::vector<char> copy = bytes;
+        memcpy(&copy[int_index * 4], &value, 4);
+        std::ofstream out("damaged.pak", std::ios::binary);
+        out.write(copy.data(), copy.size());
+    };
+    std::vector<unsigned char> buffer(raw.size());
+
+    SUBCASE("undamaged, but packet numbers out of range") {
+        write_damaged(0, (int32_t)PACKET_FILE_VERSION);
+        PacketFile pak;
+        REQUIRE(pak.open("damaged.pak") == NO_ERR);
+        CHECK(pak.readPacket(0, buffer.data()) == (int)raw.size());
+        CHECK(buffer == raw);
+        CHECK(pak.readPacket(1, buffer.data()) == (int)raw.size());
+        CHECK(buffer == raw);
+        CHECK(pak.readPacketOffset(-2) == -1);
+        CHECK(pak.readPacketOffset(2) == -1);
+        pak.close();
+    }
+    SUBCASE("seek table larger than the file") {
+        for (int32_t offset : { 0x7ffffff0, -16, 0 }) {
+            CAPTURE(offset);
+            write_damaged(1, offset);
+            PacketFile pak;
+            CHECK(pak.open("damaged.pak") != NO_ERR);
+            CHECK(pak.getNumPackets() == 0);
+            pak.close();
+        }
+    }
+    SUBCASE("packet that ends before it starts") {
+        write_damaged(2, 0x00ffffff); // first packet's offset is after the second packet's
+        PacketFile pak;
+        REQUIRE(pak.open("damaged.pak") == NO_ERR);
+        CHECK(pak.readPacket(0, buffer.data()) == 0);
+        pak.close();
+    }
 }

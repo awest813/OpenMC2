@@ -16,6 +16,7 @@
 
 #include "utils/shader_builder.h"
 #include "utils/gl_utils.h"
+#include "utils/texture_lock.h"
 #include "utils/Image.h"
 #include "utils/vec.h"
 #include "utils/string_utils.h"
@@ -672,8 +673,6 @@ class gosTexture {
 
             hints_ = hints;
 
-            plocked_area_ = NULL;
-
             size_ = 0;
             pcompdata_ = NULL;
             if(size) {
@@ -700,8 +699,6 @@ class gosTexture {
             }
             filename_ = NULL;
             hints_ = hints;
-
-            plocked_area_ = NULL;
 
             size_ = 0;
             pcompdata_ = NULL;
@@ -740,55 +737,13 @@ class gosTexture {
             gosASSERT(pitch);
             *pitch = tex_.w;
 
-            gosASSERT(!plocked_area_);
-#if 0 
-            glBindTexture(GL_TEXTURE_2D, tex_.id);
-            GLint pack_row_length;
-            GLint pack_alignment;
-            glGetIntegerv(GL_PACK_ROW_LENGTH, &pack_row_length);
-            glGetIntegerv(GL_PACK_ALIGNMENT, &pack_alignment);
-            glBindTexture(GL_TEXTURE_2D, 0);
-#endif
-            // always return rgba8 formatted data
-            lock_type_read_only_ = is_read_only;
-            const uint32_t ts = tex_.w*tex_.h * getTexFormatPixelSize(TF_RGBA8);
-            plocked_area_ = new BYTE[ts];
-            getTextureData(tex_, 0, plocked_area_, TF_RGBA8);
-            for(int y=0;y<tex_.h;++y) {
-                for(int x=0;x<tex_.w;++x) {
-                    DWORD rgba = ((DWORD*)plocked_area_)[tex_.w*y + x];
-                    DWORD r = rgba&0xff;
-                    DWORD g = (rgba&0xff00)>>8;
-                    DWORD b = (rgba&0xff0000)>>16;
-                    DWORD a = (rgba&0xff000000)>>24;
-                    DWORD bgra = (a<<24) | (r<<16) | (g<<8) | b;
-                    ((DWORD*)plocked_area_)[tex_.w*y + x] = bgra;
-                }
-            }
-            return plocked_area_;
+            // always return bgra8 formatted data
+            return (BYTE*)lock_.lock(tex_, is_read_only);
         }
 
         void Unlock() {
             gosASSERT(is_locked_ == true);
-        
-            if(!lock_type_read_only_) {
-                for(int y=0;y<tex_.h;++y) {
-                    for(int x=0;x<tex_.w;++x) {
-                        DWORD bgra = ((DWORD*)plocked_area_)[tex_.w*y + x];
-                        DWORD b = bgra&0xff;
-                        DWORD g = (bgra&0xff00)>>8;
-                        DWORD r = (bgra&0xff0000)>>16;
-                        DWORD a = (bgra&0xff000000)>>24;
-                        DWORD argb = (a<<24) | (b<<16) | (g<<8) | r;
-                        ((DWORD*)plocked_area_)[tex_.w*y + x] = argb;
-                    }
-                }
-                updateTexture(tex_, plocked_area_, TF_RGBA8);
-            }
-
-            delete[] plocked_area_;
-            plocked_area_ = NULL;
-
+            lock_.unlock(tex_);
             is_locked_ = false;
         }
 
@@ -801,12 +756,13 @@ class gosTexture {
 
         void Update(unsigned char* data, DWORD size) {
             gosASSERT(tex_.w*tex_.h * getTexFormatPixelSize(tex_.fmt_) >= size);
+            lock_.invalidate();
             updateTexture(tex_, data, TF_COUNT/*tex_.fmt_*/);
         }
 
     private:
         BYTE* pcompdata_;
-        BYTE* plocked_area_;
+        TextureLock lock_;
         DWORD size_;
         Texture tex_;
 
@@ -816,7 +772,6 @@ class gosTexture {
         DWORD hints_;
 
         bool is_locked_;
-        bool lock_type_read_only_;
         bool is_from_memory_; // not loaded from file
 };
 
@@ -2385,6 +2340,7 @@ gosFont* gosFont::load(const char* fontFile) {
     DWORD tex_id = gos_GetRenderer()->addTexture(ptex);
 
     gosFont* font = new gosFont();
+    font->tex_id_ = tex_id; // the destructor deletes it
     if(!gos_load_glyphs(glyphName, font->gi_)) {
         delete font;
         STOP(("Failed to load font glyphs: %s\n", glyphName));
@@ -2396,8 +2352,6 @@ gosFont* gosFont::load(const char* fontFile) {
 
     font->font_id_ = new char[strlen(fontFile) + 1];
     strcpy(font->font_id_, fontFile);
-
-    font->tex_id_ = tex_id;
 
     delete[] textureName;
     delete[] glyphName;

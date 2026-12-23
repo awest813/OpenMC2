@@ -526,7 +526,7 @@ long FastFile::readFast (DWORD fastFileHandle, void *bfr, DWORD size)
 				unsigned long decompLength = 0;
 				if (useLZCompress)
 				{
-					decompLength = LZDecomp((MemoryPtr)bfr,LZPacketBuffer,files[fastFileHandle].pfe->size);
+					decompLength = LZDecomp((MemoryPtr)bfr,LZPacketBuffer,files[fastFileHandle].pfe->size,files[fastFileHandle].pfe->realSize);
 				}
 				else
 				{

@@ -168,6 +168,11 @@ long PacketFile::afterOpen (void)
 
 		firstPacketOffset = readInt();
 		
+		//-------------------------------------------------------------------
+		// The seek table must be inside the file, otherwise it's damaged.
+		if (firstPacketOffset < TABLE_ENTRY(0) || (unsigned long)firstPacketOffset > getLength())
+			return PACKET_OUT_OF_RANGE;
+
 		numPackets = (firstPacketOffset/sizeof(unsigned int))-2;
 	}
 
@@ -267,7 +272,7 @@ int PacketFile::readPacketOffset (int packet, int* lastType)
 {
 	unsigned int offset = -1;
 
-	if (packet < numPackets)
+	if (packet >= 0 && packet < numPackets)
 	{
 		if (seekTable)
 			offset = seekTable[packet];
@@ -288,6 +293,17 @@ int PacketFile::readPacket (int packet, unsigned char *buffer)
 
 	if ((packet==-1) || (packet == currentPacket) || (seekPacket(packet) == NO_ERR))
 	{
+		//-----------------------------------------------------------------------
+		// Sizes come from the file: don't read outside of it if it's damaged.
+		// Compressed packets start with their unpacked size.
+		const bool compressed = (getStorageType() == STORAGE_TYPE_LZD) || (getStorageType() == STORAGE_TYPE_ZLIB);
+		if (packetSize < (compressed ? (int)sizeof(unsigned int) : 0) ||
+			(unsigned long)packetBase + packetSize > getLength() || packetUnpackedSize < 0)
+		{
+			SPEW(("PACKET", "Damaged packet %d in file %s\n", currentPacket, fileName));
+			return 0;
+		}
+
 		if ((getStorageType() == STORAGE_TYPE_RAW) || (getStorageType() == STORAGE_TYPE_FWF))
 		{
 			seek(packetBase);
@@ -319,7 +335,7 @@ int PacketFile::readPacket (int packet, unsigned char *buffer)
 					if (LZPacketBuffer)
 					{
 						read(LZPacketBuffer,(packetSize-sizeof(unsigned int)));
-						long decompLength = LZDecomp(buffer,LZPacketBuffer,packetSize-sizeof(unsigned int));
+						long decompLength = LZDecomp(buffer,LZPacketBuffer,packetSize-sizeof(unsigned int),packetUnpackedSize);
 						if (decompLength != packetUnpackedSize) {
 							SPEW(("PACKET", "LZDecomp length!= uncompressed length"));	
 							result = 0;
@@ -418,7 +434,7 @@ int PacketFile::seekPacket (int packet)
 
 	//sebi: packet is unsigned => always > 0 thank you clang
 	//if (packet < 0)
-	if(packet >= numPackets)
+	if(packet < 0 || packet >= numPackets)
 	{
 		STOP(("requested packet number %d is bigger than number of packets: %d\n", packet, numPackets));
 		return(PACKET_OUT_OF_RANGE);

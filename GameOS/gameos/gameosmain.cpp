@@ -82,6 +82,9 @@ static void process_events( void ) {
         case SDL_KEYUP:
             input::handleKeyEvent(&event);
             break;
+        case SDL_TEXTINPUT:
+            input::handleTextEvent(&event);
+            break;
         case SDL_QUIT:
             g_exit = true;
             break;

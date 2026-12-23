@@ -35,6 +35,11 @@ struct KeyboardInfo {
     uint8_t last_state_[512];
     // set by key down events, so a key tap that starts and ends between two updates is not lost
     uint8_t pressed_since_update_[512];
+    // the character typed with each key pressed in this update (0: none), as given by the keyboard
+    // layout; pending_text_ collects them until the next update
+    uint8_t text_[512];
+    uint8_t pending_text_[512];
+    int last_down_scancode_;
 };
 
 const MouseInfo* getMouseInfo();
@@ -47,6 +52,8 @@ void beginUpdateMouseState();
 void updateMouseState();
 
 void handleKeyEvent(const SDL_Event* event);
+// SDL_TEXTINPUT, SDL sends it right after the key down event that produced the text
+void handleTextEvent(const SDL_Event* event);
 void updateKeyboardState();
 
 void resetKeypress();
