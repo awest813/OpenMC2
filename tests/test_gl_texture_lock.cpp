@@ -1,6 +1,7 @@
 // Checks TextureLock against what OpenGL really has in the texture. Needs a display and OpenGL, exits
 // with 77 ("skipped" for CTest) when there is none.
 #ifdef _WIN32
+#define NOMINMAX // doctest uses std::min and std::max
 #include <windows.h>
 #endif
 #include <GL/glew.h>
