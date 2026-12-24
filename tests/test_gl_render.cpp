@@ -180,6 +180,27 @@ TEST_CASE("Colours: the same with and without a texture")
     gos_DestroyTexture(white);
 }
 
+TEST_CASE("Colours: fog")
+{
+    const DWORD white = make_texture(16, 0, [](int, int) { return (DWORD)0xffffffff; });
+    for (DWORD texture : { (DWORD)0, white }) {
+        CAPTURE(texture);
+        const std::vector<uint32_t> pixels = render([&]() {
+            default_states();
+            gos_SetRenderState(gos_State_Texture, texture);
+            gos_SetRenderState(gos_State_Fog, 0x00c08040);
+            gos_VERTEX q[] = { vertex(0, 0, 0, 0, 0, 0xffffffff), vertex(20, 0, 0, 1, 0, 0xffffffff),
+                               vertex(20, 20, 0, 1, 1, 0xffffffff), vertex(0, 20, 0, 0, 1, 0xffffffff) };
+            for (gos_VERTEX& v : q)
+                v.frgb = 0; // nothing but fog
+            gos_DrawQuads(q, 4);
+            gos_SetRenderState(gos_State_Fog, 0);
+        });
+        CHECK((pixels[(size_t)(H - 1 - 10) * W + 10] & 0xffffff) == 0xc08040);
+    }
+    gos_DestroyTexture(white);
+}
+
 TEST_CASE("Batching: more than fits into one batch, and textures deleted right after use")
 {
     gos_RendererSetBatching(true);
