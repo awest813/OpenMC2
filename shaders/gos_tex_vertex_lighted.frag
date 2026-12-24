@@ -14,12 +14,12 @@ in PREC vec2 Texcoord;
 in PREC vec4 VertexColor;
 in PREC vec3 VertexLight;
 in PREC vec3 WorldPos;
-in PREC vec3 CameraPos;
 
 layout (location=0) out PREC vec4 FragColor;
 
 uniform sampler2D tex1;
 uniform PREC vec4 fog_color;
+uniform PREC vec4 highlight_; // e.g. of a building under the mouse
 
 void main(void)
 {
@@ -42,9 +42,9 @@ void main(void)
     PREC vec3 lighting = calc_light(lights_index, Normal, VertexLight);
 #endif
 
-    c.xyz = c.xyz * lighting;
+    c.xyz = c.xyz * min(lighting + highlight_.rgb, vec3(1.0));
 
-    c.xyz = apply_fog(c.xyz, WorldPos.xyz, CameraPos);
+    c.xyz = apply_fog(c.xyz, WorldPos.xyz);
 
 	FragColor = vec4(c.xyz, c.a);
 }

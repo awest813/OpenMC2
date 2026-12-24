@@ -17,6 +17,12 @@ layout (binding = 1, std140) uniform mesh_data
 
 uniform vec4 light_offset_;
 
+// what TG_Shape::MultiTransformShape knows about the shape, all 0 by default
+uniform vec4 shape_flags_;  // is night, night factor, is HUD element, lights are out
+uniform vec4 hot_pink_;     // colours that replace the marker colours of windows and lamps at night
+uniform vec4 hot_yellow_;
+uniform vec4 hot_green_;
+
 uniform mat4 mvp_; // TODO: remove, use wvp_ instead
 
 uniform mat4 world_;
@@ -35,7 +41,6 @@ out vec2 Texcoord;
 out vec4 VertexColor;
 out vec3 VertexLight;
 out vec3 WorldPos;
-out vec3 CameraPos;
 
 void main(void)
 {
@@ -50,9 +55,6 @@ void main(void)
 
     WorldPos = (world_ * vec4(pos.xyz, 1.0)).xyz;
 
-    // something is wrong with this: check later
-    //CameraPos = (inverse(view_) * vec4(0,0,0,1)).xyz;
-
     vec4 p2 = projection_ * vec4(p.xyz,1);
 
     //mat4 norm_view_mat = inverse(view_);
@@ -64,9 +66,9 @@ void main(void)
     Texcoord = texcoord;
 
     // base light can be only calculated in VS because relies on exact vertex colors
-    // TODO: pass correct parameters here
-    vec3 base_light = get_base_light(aRGBLight.bgra, false, 0.0, false, false,
-            vec3(0.0), vec3(0.0), vec3(0.0));
+    vec3 base_light = get_base_light(aRGBLight.bgra,
+            shape_flags_.x > 0.5, shape_flags_.y, shape_flags_.z > 0.5, shape_flags_.w > 0.5,
+            hot_pink_.rgb, hot_yellow_.rgb, hot_green_.rgb);
 
 #if ENABLE_VERTEX_LIGHTING
     const int lights_index = int(light_offset_.x);

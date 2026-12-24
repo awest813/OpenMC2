@@ -9,6 +9,7 @@ uniform mat4 mvp;
 
 out vec4 Color;
 out float FogValue;
+out vec3 Specular;
 out vec2 Texcoord;
 
 void main(void)
@@ -17,6 +18,7 @@ void main(void)
     gl_Position = p / pos.w;
     Color = color;
 	FogValue = fog.w;
+	Specular = fog.zyx; // 0xFFRRGGBB in memory
     Texcoord = texcoord;
 }
 

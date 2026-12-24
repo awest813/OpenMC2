@@ -61,6 +61,10 @@ The plan below fixes these in that order, so that the project always stays shipp
 | 2.6/3.7 MSAA, mipmaps | 🟡 Options `AntiAlias` and `Mipmaps`, off by default. The smoothing itself was not seen yet: Mesa's software driver does not do it for windows, it needs a real GPU. Mipmap colours are weighted by alpha, so cut-out textures get no dark edges. `Anisotropy` works with mipmaps, off by default |
 | Colours of untextured shapes | ✅ Lines, points and filled boxes had red and blue swapped, unlike textured ones. So had the fog of everything but 3D objects, which `txmmgr.cpp` converts itself. Tested in `mc2_render_tests` |
 | 3D objects drawn by shaders | ✅ The list of lights overflowed from 256 different sets in a frame, and shaders read past their array from 32 on. Shapes without a texture get their own working shader (it took the normal for the colour and ignored the matrices) |
+| Specular colour | ✅ `gos_State_Specular` was ignored: lightning flashes and the light of explosions, weapons, search lights and street lamps on terrain and objects were calculated but not shown. Now added to the textured colour before the fog, as Direct3D does it. Not seen in a mission yet |
+| Text | ✅ Characters above 127 (umlauts) had the wrong width and picture; text in a region without room looped forever; drawing text changed the texture filter; the background of the mission result was not drawn |
+| GPU memory | ✅ `gos_DestroyBuffer` left the OpenGL buffer behind (object types, movies, lights) |
+| `renderLists` | ✅ One function instead of 11 copies, which skipped lists of exactly 10002 vertices. A leftover debugging check hid the objects of texture 1227 on the shader path |
 | Wayland/EGL | ✅ GLEW reports an error there although OpenGL is loaded, the game no longer gives up |
 | 3.5 Draw batching | ✅ Consecutive `gos_Draw*` calls with equal render states are sent together, in the original order. `mc2_render_tests` compares the pixels with unbatched drawing. `MC2_NO_BATCHING=1` turns it off |
 | Phase 4 48 kHz output | ✅ `AudioRate`, 48000 by default, 22050 gives the original's |
@@ -94,7 +98,7 @@ measured with a real mission, so they should not be done without the game data (
 | Menus for the new options | The options screen comes from the game data |
 | Interpolated drawing between fixed steps (2.5) | Without it the frame rate is limited to the step rate |
 | Stream buffers, state caching (3.3-3.4) | Needs a profile of a real mission |
-| GL 3.3 context (3.1), lighting in shaders (3.9) | Shaders use GLSL 4.20; the lighting has to match the CPU result |
+| GL 3.3 context (3.1), lighting in shaders (3.9) | Shaders use GLSL 4.20. The experimental path (Ctrl+Shift+G) now has the CPU's night colours, clamping and highlights, and leaves shapes with several textures or near point, spot or terrain lights to the CPU. Per-object fog still differs |
 | Streamed music (Phase 4) | Not started |
 | `findByPartId` index, sensors, collision (Phase 6) | See above |
 | Networking | Not implemented, needs a decision (Phase 7) |

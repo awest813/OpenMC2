@@ -48,6 +48,7 @@
 #include<mlr/mlr.hpp>
 #include<gosfx/gosfxheaders.hpp>
 #include <utils/gl_utils.h>
+#include <algorithm>
 
 //---------------------------------------------------------------------------
 // static globals
@@ -792,7 +793,7 @@ public:
 		lights_data_ = lights_data;
 	}
 
-	void render(HGOSBUFFER vb, HGOSBUFFER ib, HGOSVERTEXDECLARATION vdecl, DWORD texture_id, int light_index)
+	void render(const TG_RenderShape& shape, DWORD texture_id, int light_index)
 	{
 		gos_SetRenderState(gos_State_Texture, texture_id);
 		gos_SetRenderViewport(viewport_[2], viewport_[3], viewport_[0], viewport_[1]);
@@ -805,6 +806,11 @@ public:
 
         float ld[4] = { (float)light_index, 0.0f, 0.0f, 0.0f};
 		gos_SetRenderMaterialParameterFloat4(mat, "light_offset_", ld);
+		gos_SetRenderMaterialParameterFloat4(mat, "shape_flags_", shape.shape_flags_);
+		gos_SetRenderMaterialParameterFloat4(mat, "hot_pink_", shape.hot_pink_);
+		gos_SetRenderMaterialParameterFloat4(mat, "hot_yellow_", shape.hot_yellow_);
+		gos_SetRenderMaterialParameterFloat4(mat, "hot_green_", shape.hot_green_);
+		gos_SetRenderMaterialParameterFloat4(mat, "highlight_", shape.highlight_);
 
 		gos_SetRenderMaterialUniformBlockBindingPoint(mat, "LightsData", LIGHT_DATA_ATTACHMENT_SLOT);
 		gos_SetRenderMaterialUniformBlockBindingPoint(mat, "SceneData", SCENE_DATA_ATTACHMENT_SLOT);
@@ -820,7 +826,7 @@ public:
 		// TODO: either use this or setMat4("wvp_", ...);
 		//mat->setTransform(*wvp_);
 
-		gos_RenderIndexedArray(ib, vb, vdecl);
+		gos_RenderIndexedArray(shape.ib_, shape.vb_, shape.vdecl_);
 
 	}
 
@@ -898,6 +904,29 @@ void GatherLightsParameters(TG_HWLightsData* lights)
 
 
 //----------------------------------------------------------------------
+// Draws the triangles collected for a texture and empties the list.
+void MC_TextureManager::drawVertexNode (MC_VertexArrayNode &node)
+{
+	const long totalVertices = node.currentVertex - node.vertices;
+	if (totalVertices > 0)
+	{
+		gos_SetRenderState( gos_State_Texture, masterTextureNodes[node.textureIndex].get_gosTextureHandle());
+
+		//Must divide up vertices into batches of 10,000 each to send down.
+		// Somewhere around 20000 to 30000 it really gets screwy!!!
+		for (long first=0;first<totalVertices;first+=MAX_SENDDOWN)
+		{
+			const long count = std::min(totalVertices - first, (long)MAX_SENDDOWN);
+			gos_RenderIndexedArray( node.vertices + first, count, indexArray, count );
+		}
+	}
+
+	//Reset the list to zero length to avoid drawing more then once!
+	//Also comes in handy if gameLogic is not called.
+	node.currentVertex = node.vertices;
+}
+
+//----------------------------------------------------------------------
 // Draws all textures with isTerrain set that are solid first,
 // then draws all alpha with isTerrain set.
 void MC_TextureManager::renderLists (void)
@@ -947,8 +976,6 @@ void MC_TextureManager::renderLists (void)
 	{
 		gos_SetRenderState( gos_State_Fog, 0);
 	}
-
-	static bool bSkip = true;
 
 	gos_SetRenderState(gos_State_Culling, gos_Cull_CW);
 
@@ -1009,9 +1036,6 @@ void MC_TextureManager::renderLists (void)
 			for (uint32_t sh = 0; sh < totalShapes; ++sh)
 			{
 				DWORD textureIndex = masterHardwareVertexNodes[i].textureIndex;
-				if (textureIndex == 1227 && bSkip)
-					continue;
-
 				static bool b_old_way = false;
 				if (b_old_way)
 				{
@@ -1043,7 +1067,7 @@ void MC_TextureManager::renderLists (void)
 						gos_BindBufferRange(lightDataBuffer_, LIGHT_DATA_ATTACHMENT_SLOT, lights * size, size);
 						boundLights = lights;
 					}
-					shape_renderer.render(rs->vb_, rs->ib_, rs->vdecl_, texture, rs->light_data_buffer_index_ % LIGHTS_PER_BINDING);
+					shape_renderer.render(*rs, texture, rs->light_data_buffer_index_ % LIGHTS_PER_BINDING);
 				}
 
 			}
@@ -1072,40 +1096,7 @@ void MC_TextureManager::renderLists (void)
 			else
 				gos_SetRenderState( gos_State_TextureAddress, gos_TextureWrap );
 
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-
-			//Reset the list to zero length to avoid drawing more then once!
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 	
@@ -1133,40 +1124,7 @@ void MC_TextureManager::renderLists (void)
                     (masterVertexNodes[i].flags & MC2_ALPHATEST)==states*MC2_ALPHATEST &&
                     (masterVertexNodes[i].vertices))
             {
-                DWORD totalVertices = masterVertexNodes[i].numVertices;
-                if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-                {
-                    totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-                }
-
-                if (totalVertices && (totalVertices < MAX_SENDDOWN))
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-                    gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-                }
-                else if (totalVertices > MAX_SENDDOWN)
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-
-                    //Must divide up vertices into batches of 10,000 each to send down.
-                    // Somewhere around 20000 to 30000 it really gets screwy!!!
-                    long currentVertices = 0;
-                    while (currentVertices < totalVertices)
-                    {
-                        gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-                        long tVertices = totalVertices - currentVertices;
-                        if (tVertices > MAX_SENDDOWN)
-                            tVertices = MAX_SENDDOWN;
-
-                        gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-
-                        currentVertices += tVertices;
-                    }
-                }
-
-                //Reset the list to zero length to avoid drawing more then once!			
-                //Also comes in handy if gameLogic is not called.
-                masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+                drawVertexNode(masterVertexNodes[i]);
             }
         }
     }
@@ -1188,40 +1146,7 @@ void MC_TextureManager::renderLists (void)
 			(masterVertexNodes[i].flags & MC2_ISCRATERS) && 
 			(masterVertexNodes[i].vertices))
 		{
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-	
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-			
-			//Reset the list to zero length to avoid drawing more then once!			
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 	//<< sebi: end of added block
@@ -1253,40 +1178,7 @@ void MC_TextureManager::renderLists (void)
                     (masterVertexNodes[i].flags & MC2_ALPHATEST)==states*MC2_ALPHATEST &&
                     (masterVertexNodes[i].vertices))
             {
-                DWORD totalVertices = masterVertexNodes[i].numVertices;
-                if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-                {
-                    totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-                }
-
-                if (totalVertices && (totalVertices < MAX_SENDDOWN))
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-                    gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-                }
-                else if (totalVertices > MAX_SENDDOWN)
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-
-                    //Must divide up vertices into batches of 10,000 each to send down.
-                    // Somewhere around 20000 to 30000 it really gets screwy!!!
-                    long currentVertices = 0;
-                    while (currentVertices < totalVertices)
-                    {
-                        gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-                        long tVertices = totalVertices - currentVertices;
-                        if (tVertices > MAX_SENDDOWN)
-                            tVertices = MAX_SENDDOWN;
-
-                        gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-
-                        currentVertices += tVertices;
-                    }
-                }
-
-                //Reset the list to zero length to avoid drawing more then once!			
-                //Also comes in handy if gameLogic is not called.
-                masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+                drawVertexNode(masterVertexNodes[i]);
             }
         }
     }
@@ -1310,40 +1202,7 @@ void MC_TextureManager::renderLists (void)
 				(masterVertexNodes[i].flags & MC2_ISCRATERS) && 
 				(masterVertexNodes[i].vertices))
 			{
-				DWORD totalVertices = masterVertexNodes[i].numVertices;
-				if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-				{
-					totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-				}
-		
-				if (totalVertices && (totalVertices < MAX_SENDDOWN))
-				{
-					gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-					gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-				}
-				else if (totalVertices > MAX_SENDDOWN)
-				{
-					gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-					
-					//Must divide up vertices into batches of 10,000 each to send down.
-					// Somewhere around 20000 to 30000 it really gets screwy!!!
-					long currentVertices = 0;
-					while (currentVertices < totalVertices)
-					{
-						gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-						long tVertices = totalVertices - currentVertices;
-						if (tVertices > MAX_SENDDOWN)
-							tVertices = MAX_SENDDOWN;
-						
-						gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-						
-						currentVertices += tVertices;
-					}
-				}
-				
-				//Reset the list to zero length to avoid drawing more then once!			
-				//Also comes in handy if gameLogic is not called.
-				masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+				drawVertexNode(masterVertexNodes[i]);
 			}
 		}
 	}
@@ -1376,40 +1235,7 @@ void MC_TextureManager::renderLists (void)
 				(masterVertexNodes[i].flags & MC2_DRAWALPHA) &&
 				(masterVertexNodes[i].vertices))
 			{
-				DWORD totalVertices = masterVertexNodes[i].numVertices;
-				if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-				{
-					totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-				}
-			
-				if (totalVertices && (totalVertices < MAX_SENDDOWN))
-				{
-					gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-					gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-				}
-				else if (totalVertices > MAX_SENDDOWN)
-				{
-					gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-					
-					//Must divide up vertices into batches of 10,000 each to send down.
-					// Somewhere around 20000 to 30000 it really gets screwy!!!
-					long currentVertices = 0;
-					while (currentVertices < totalVertices)
-					{
-						gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-						long tVertices = totalVertices - currentVertices;
-						if (tVertices > MAX_SENDDOWN)
-							tVertices = MAX_SENDDOWN;
-						
-						gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-						
-						currentVertices += tVertices;
-					}
-				}
-				
-				//Reset the list to zero length to avoid drawing more then once!
-				//Also comes in handy if gameLogic is not called.
-				masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+				drawVertexNode(masterVertexNodes[i]);
 			}
 		}
 	}
@@ -1439,40 +1265,7 @@ void MC_TextureManager::renderLists (void)
                     (masterVertexNodes[i].flags & MC2_ALPHATEST)==states*MC2_ALPHATEST &&
                     (masterVertexNodes[i].vertices))
             {
-                DWORD totalVertices = masterVertexNodes[i].numVertices;
-                if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-                {
-                    totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-                }
-
-                if (totalVertices && (totalVertices < MAX_SENDDOWN))
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-                    gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-                }
-                else if (totalVertices > MAX_SENDDOWN)
-                {
-                    gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-
-                    //Must divide up vertices into batches of 10,000 each to send down.
-                    // Somewhere around 20000 to 30000 it really gets screwy!!!
-                    long currentVertices = 0;
-                    while (currentVertices < totalVertices)
-                    {
-                        gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-                        long tVertices = totalVertices - currentVertices;
-                        if (tVertices > MAX_SENDDOWN)
-                            tVertices = MAX_SENDDOWN;
-
-                        gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-
-                        currentVertices += tVertices;
-                    }
-                }
-
-                //Reset the list to zero length to avoid drawing more then once!
-                //Also comes in handy if gameLogic is not called.
-                masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+                drawVertexNode(masterVertexNodes[i]);
             }
         }
     }
@@ -1508,40 +1301,7 @@ void MC_TextureManager::renderLists (void)
 		if ((masterVertexNodes[i].flags & MC2_ISEFFECTS) &&
 			(masterVertexNodes[i].vertices))
 		{
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-			
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-	
-			//Reset the list to zero length to avoid drawing more then once!
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 	
@@ -1552,40 +1312,7 @@ void MC_TextureManager::renderLists (void)
 		if ((masterVertexNodes[i].flags & MC2_ISSPOTLGT) &&
 			(masterVertexNodes[i].vertices))
 		{
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-			
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-	
-			//Reset the list to zero length to avoid drawing more then once!
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 	
@@ -1600,40 +1327,7 @@ void MC_TextureManager::renderLists (void)
 		if ((masterVertexNodes[i].flags & MC2_ISCOMPASS) &&
 			(masterVertexNodes[i].vertices))
 		{
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-			
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-	
-			//Reset the list to zero length to avoid drawing more then once!
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 	
@@ -1644,40 +1338,7 @@ void MC_TextureManager::renderLists (void)
 		if ((masterVertexNodes[i].flags & MC2_ISHUDLMNT) &&
 			(masterVertexNodes[i].vertices))
 		{
-			DWORD totalVertices = masterVertexNodes[i].numVertices;
-			if (masterVertexNodes[i].currentVertex != (masterVertexNodes[i].vertices + masterVertexNodes[i].numVertices))
-			{
-				totalVertices = masterVertexNodes[i].currentVertex - masterVertexNodes[i].vertices;
-			}
-			
-			if (totalVertices && (totalVertices < MAX_SENDDOWN))
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				gos_RenderIndexedArray( masterVertexNodes[i].vertices, totalVertices, indexArray, totalVertices );
-			}
-			else if (totalVertices > MAX_SENDDOWN)
-			{
-				gos_SetRenderState( gos_State_Texture, masterTextureNodes[masterVertexNodes[i].textureIndex].get_gosTextureHandle());
-				
-				//Must divide up vertices into batches of 10,000 each to send down.
-				// Somewhere around 20000 to 30000 it really gets screwy!!!
-				long currentVertices = 0;
-				while (currentVertices < totalVertices)
-				{
-					gos_VERTEX *v = masterVertexNodes[i].vertices + currentVertices;
-					long tVertices = totalVertices - currentVertices;
-					if (tVertices > MAX_SENDDOWN)
-						tVertices = MAX_SENDDOWN;
-					
-					gos_RenderIndexedArray(v, tVertices, indexArray, tVertices );
-					
-					currentVertices += tVertices;
-				}
-			}
-	
-			//Reset the list to zero length to avoid drawing more then once!
-			//Also comes in handy if gameLogic is not called.
-			masterVertexNodes[i].currentVertex = masterVertexNodes[i].vertices;
+			drawVertexNode(masterVertexNodes[i]);
 		}
 	}
 

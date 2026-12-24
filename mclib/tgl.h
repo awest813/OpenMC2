@@ -710,6 +710,10 @@ class TG_Shape
 		float					cur_viewport[4];
 		Stuff::Matrix4D			cur_shape2clip;
         TG_HWLightsData         lightData_;
+		bool					drawnByShader_;				//Decided when the shape is transformed, for this turn
+
+		//Whether the shaders draw the shape like the CPU would
+		bool canBeDrawnByShader (BYTE alphaValue) const;
 
 		TG_ShadowVertexPtr		listOfShadowVertices;		//Stores shadow vertex information for the shape.
 															//We just use existing listOfTriangles to draw!
@@ -799,6 +803,7 @@ class TG_Shape
 
             // sebi: init to not contain garbage
             fogRGB = 0xFFFFFFFF;
+            drawnByShader_ = false;
             myType = NULL;
             numVisibleShadows = 0;
             listOfColors = NULL;
@@ -906,6 +911,12 @@ public:
 	Stuff::Matrix4D mw_; // model -> world
 	float viewport_[4];
     uint32_t light_data_buffer_index_;
+	// see shaders/gos_tex_vertex_lighted.vert
+	float shape_flags_[4];
+	float hot_pink_[4];
+	float hot_yellow_[4];
+	float hot_green_[4];
+	float highlight_[4];
 };
 ////////////////////////////////////////////////////////////////////////////////
 

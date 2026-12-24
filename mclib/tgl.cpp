@@ -1631,6 +1631,53 @@ extern float yawRotation;
 #define MAX_FOG_ELEVATION_INV		.01f
 #define TGL_WINDOW_THRESHOLD		0.75f
 
+//The shaders only know one texture per shape, the perspective camera, and ambient and infinite lights.
+//Everything else (explosions, search lights, lightning...) adds to the specular color, which is done on the CPU.
+bool TG_Shape::canBeDrawnByShader (BYTE alphaValue) const
+{
+	if (!bShadersDrawPathEnabled || isSpotlight || isWindow || (alphaValue != 0xff))
+		return false;
+
+	if ((shapeScalar > 0.0f) || !eye->usePerspective || !useVertexLighting || useFaceLighting || (lighteningLevel > 0))
+		return false;
+
+	const TG_TypeShape* theShape = (const TG_TypeShape*)myType;
+	if (!theShape->numTypeTriangles || !theShape->listOfTextures)
+		return false;
+
+	const DWORD texture = theShape->listOfTypeTriangles[0].localTextureHandle;
+	if (theShape->listOfTextures[texture].textureAlpha)
+		return false;
+	for (DWORD i=1;i<(DWORD)theShape->numTypeTriangles;i++)
+	{
+		if (theShape->listOfTypeTriangles[i].localTextureHandle != texture)
+			return false;
+	}
+
+	DWORD numActiveLights = 0;
+	for (DWORD i=0;i<s_numLights;i++)
+	{
+		if ((s_listOfLights[i] == NULL) || !s_listOfLights[i]->active)
+			continue;
+		if ((s_listOfLights[i]->lightType != TG_LIGHT_AMBIENT) && (s_listOfLights[i]->lightType != TG_LIGHT_INFINITE))
+			return false;
+		if (++numActiveLights > MAX_HW_LIGHTS_IN_WORLD)
+			return false;
+	}
+
+	return true;
+}
+
+//-------------------------------------------------------------------------------
+static void colorToFloat4 (DWORD rgb, float* result)
+{
+	result[0] = ((rgb>>16) & 0x000000ff) / 255.0f;
+	result[1] = ((rgb>>8) & 0x000000ff) / 255.0f;
+	result[2] = (rgb & 0x000000ff) / 255.0f;
+	result[3] = 0.0f;
+}
+
+//-------------------------------------------------------------------------------
 long TG_Shape::MultiTransformShape (Stuff::Matrix4D *shapeToClip, Stuff::Point3D *backFacePoint, TG_ShapeRecPtr parentNode, bool isHudElement, BYTE alphaValue, bool isClamped)
 {
 	if (!numVertices)		//WE are the root Shape which may have no shape or a helper shape which defintely has no shape!
@@ -1682,8 +1729,8 @@ long TG_Shape::MultiTransformShape (Stuff::Matrix4D *shapeToClip, Stuff::Point3D
 
 	lastTurnTransformed = turn;
 
-	bool bDrawnByShader = bShadersDrawPathEnabled && !isSpotlight && !isWindow && 
-        !theShape->listOfTextures[theShape->listOfTypeTriangles[0].localTextureHandle].textureAlpha && (alphaValue == 0xff);
+	drawnByShader_ = canBeDrawnByShader(alphaValue);
+	const bool bDrawnByShader = drawnByShader_;
 
 	for (long j=0;j<numVertices;j++)
 	{
@@ -2470,7 +2517,7 @@ long TG_Shape::MultiTransformShape (Stuff::Matrix4D *shapeToClip, Stuff::Point3D
 		}
 	}
 
-	// FIXME: this (listOfTypeTriangles[0]) is not correct if model has more than 1 texture! 
+	// all triangles have the texture of the first one, see canBeDrawnByShader
 	if (bDrawnByShader)
 	{
 		DWORD addFlags = 0;
@@ -2499,7 +2546,6 @@ long TG_Shape::MultiTransformShape (Stuff::Matrix4D *shapeToClip, Stuff::Point3D
 			cur_viewport[3] = viewAddY;
 			cur_shape2clip = *shapeToClip;
 
-			// FIXME: this (listOfTypeTriangles[0]) is not correct if model has more than 1 texture! 
 			mcTextureManager->addRenderShape(theShape->listOfTextures[theShape->listOfTypeTriangles[0].localTextureHandle].mcTextureNodeIndex, MC2_DRAWSOLID | addFlags);
 		}
 	}
@@ -2555,8 +2601,7 @@ void TG_Shape::Render (float forceZ, bool isHudElement, BYTE alphaValue, bool is
 
 	TG_TypeShapePtr theShape = (TG_TypeShapePtr)myType;
 
-	bool bDrawnByShader = bShadersDrawPathEnabled && !isSpotlight && !isWindow && 
-        !theShape->listOfTextures[theShape->listOfTypeTriangles[0].localTextureHandle].textureAlpha && (alphaValue == 0xff);
+	const bool bDrawnByShader = drawnByShader_;
 
 	gos_SetRenderState( gos_State_AlphaTest, theShape->alphaTestOn);
 	gos_SetRenderState( gos_State_Filter, theShape->filterOn ? gos_FilterBiLinear : gos_FilterNone);
@@ -2701,7 +2746,7 @@ void TG_Shape::Render (float forceZ, bool isHudElement, BYTE alphaValue, bool is
 	}
 
 
-	// FIXME: this (listOfTypeTriangles[0]) is not correct if model has more than 1 texture! 
+	// all triangles have the texture of the first one, see canBeDrawnByShader
 	if (bDrawnByShader)
 	{
 		DWORD addFlags = 0;
@@ -2722,8 +2767,6 @@ void TG_Shape::Render (float forceZ, bool isHudElement, BYTE alphaValue, bool is
 
 		if (theShape->ib_ && theShape->vb_) {
 
-			// FIXME: this is not correct if model has more than 1 texture! 
-			// TODO: split on per texture batches basis
 			TG_TypeTriangle triType = theShape->listOfTypeTriangles[0];
 
 			Stuff::Matrix4D mvp;
@@ -2747,6 +2790,15 @@ void TG_Shape::Render (float forceZ, bool isHudElement, BYTE alphaValue, bool is
 			rs.mw_ = *shapeToWorld;
 			memcpy(rs.viewport_, cur_viewport, 4 * sizeof(float));
             rs.light_data_buffer_index_ = mcTextureManager->addLightDataStructure(&lightData_);
+
+			rs.shape_flags_[0] = isNight ? 1.0f : 0.0f;
+			rs.shape_flags_[1] = nightFactor;
+			rs.shape_flags_[2] = isHudElement ? 1.0f : 0.0f;
+			rs.shape_flags_[3] = lightsOut ? 1.0f : 0.0f;
+			colorToFloat4(theShape->hotPinkRGB, rs.hot_pink_);
+			colorToFloat4(theShape->hotYellowRGB, rs.hot_yellow_);
+			colorToFloat4(theShape->hotGreenRGB, rs.hot_green_);
+			colorToFloat4(aRGBHighlight, rs.highlight_);
 
 			mcTextureManager->addRenderShape(
 				theShape->listOfTextures[triType.localTextureHandle].mcTextureNodeIndex,

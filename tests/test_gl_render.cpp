@@ -11,10 +11,12 @@
 #include "doctest/doctest.h"
 
 #include "gameos.hpp"
+#include "gos_font.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <string>
 #include <random>
 #include <vector>
 
@@ -201,6 +203,141 @@ TEST_CASE("Colours: fog")
     gos_DestroyTexture(white);
 }
 
+TEST_CASE("Colours: the specular colour is added when it is enabled, before the fog")
+{
+    const DWORD grey = make_texture(16, 0, [](int, int) { return (DWORD)0xff808080; });
+    for (DWORD texture : { (DWORD)0, grey }) {
+        for (int enabled = 0; enabled < 2; ++enabled) {
+            for (DWORD fog : { (DWORD)0, (DWORD)0x00204060 }) {
+                CAPTURE(texture);
+                CAPTURE(enabled);
+                CAPTURE(fog);
+                const std::vector<uint32_t> pixels = render([&]() {
+                    default_states();
+                    gos_SetRenderState(gos_State_Texture, texture);
+                    gos_SetRenderState(gos_State_Specular, enabled);
+                    gos_SetRenderState(gos_State_Fog, (int)fog);
+                    const DWORD color = texture ? 0xffffffff : 0xff808080;
+                    gos_VERTEX q[] = { vertex(0, 0, 0, 0, 0, color), vertex(20, 0, 0, 1, 0, color),
+                                       vertex(20, 20, 0, 1, 1, color), vertex(0, 20, 0, 0, 1, color) };
+                    for (gos_VERTEX& v : q)
+                        v.frgb = (fog ? 0x00000000 : 0xff000000) | 0x1020f0;
+                    gos_DrawQuads(q, 4);
+                    gos_SetRenderState(gos_State_Specular, 0);
+                    gos_SetRenderState(gos_State_Fog, 0);
+                });
+                const uint32_t expected = fog ? fog : enabled ? 0x90a0ff : 0x808080;
+                CHECK((pixels[(size_t)(H - 1 - 10) * W + 10] & 0xffffff) == expected);
+            }
+        }
+    }
+    gos_DestroyTexture(grey);
+}
+
+TEST_CASE("Buffers: destroyed ones are deleted in OpenGL as well")
+{
+    char data[256] = { 0 };
+    HGOSBUFFER buffer = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(data), 1, data);
+    gos_BindBufferBase(buffer, 5);
+    GLint name = 0;
+    glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, 5, &name);
+    REQUIRE(glIsBuffer((GLuint)name));
+    gos_DestroyBuffer(buffer);
+    CHECK(!glIsBuffer((GLuint)name));
+}
+
+namespace {
+
+// All characters are boxes of 4x8 pixels, 5 apart; but 10 apart in the upper half. Unknown ones would be 30 wide
+HGOSFONT3D make_font()
+{
+    SDL_Surface* surface = SDL_CreateRGBSurface(0, 64, 64, 24, 0xff0000, 0xff00, 0xff, 0);
+    SDL_FillRect(surface, NULL, 0xffffffff);
+    REQUIRE(SDL_SaveBMP(surface, "./mc2_test_font.bmp") == 0);
+    SDL_FreeSurface(surface);
+
+    FILE* f = fopen("./mc2_test_font.glyph", "wb");
+    REQUIRE(f);
+    const uint32_t header[] = { 256, 0, 30, 8, 10 }; // glyphs, first, max. advance, ascent, line height
+    fwrite(header, sizeof(header), 1, f);
+    for (int i = 0; i < 256; ++i) {
+        gosGlyphMetrics gm = { 0, 4, 0, 8, i < 128 ? 5 : 10, 1, 0, 0 };
+        if (i == ' ')
+            gm.maxx = 0;
+        fwrite(&gm, sizeof(gm), 1, f);
+    }
+    fclose(f);
+    HGOSFONT3D font = gos_LoadFont("./mc2_test_font");
+    remove("./mc2_test_font.bmp");
+    remove("./mc2_test_font.glyph");
+    REQUIRE(font);
+    return font;
+}
+
+} // namespace
+
+TEST_CASE("Text: characters above 127, regions without room, render states")
+{
+    HGOSFONT3D font = make_font();
+    gos_TextSetAttributes(font, 0xffff8040, 1.0f, true, true, false, false);
+
+    DWORD width = 0, height = 0;
+    gos_TextStringLength(&width, &height, "%s", "a\xfc" "b");
+    CHECK(width == 20);
+
+    const DWORD t = make_texture(16, 0, [](int x, int) { return (DWORD)(x < 8 ? 0xff000000 : 0xff0000ff); });
+    const std::vector<uint32_t> pixels = render([&]() {
+        default_states();
+        gos_TextSetRegion(0, 0, W, H);
+        gos_TextSetPosition(0, 0);
+        gos_SetRenderState(gos_State_Texture, t); // nothing is drawn with it before the text
+        gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
+        gos_TextDraw("%s", "a\xfc" "b");
+        // these must return
+        gos_TextSetRegion(0, 0, 0, 0);
+        gos_TextSetPosition(0, 100);
+        gos_TextDraw("%s", " \n a \n\n");
+
+        gos_VERTEX q[] = { vertex(100, 0, 0, 0, 0, 0xffffffff), vertex(228, 0, 0, 1, 0, 0xffffffff),
+                           vertex(228, 20, 0, 1, 1, 0xffffffff), vertex(100, 20, 0, 0, 1, 0xffffffff) };
+        gos_DrawQuads(q, 4);
+        gos_SetRenderState(gos_State_Texture, 0);
+    });
+    auto at = [&](int x, int y) { return pixels[(size_t)(H - 1 - y) * W + x] & 0xffffff; };
+    CHECK(at(2, 4) == 0xff8040);
+    CHECK(at(4, 4) == 0);
+    CHECK(at(7, 4) == 0xff8040); // the umlaut
+    CHECK(at(12, 4) == 0);
+    CHECK(at(17, 4) == 0xff8040); // what follows it
+    CHECK(at(22, 4) == 0);
+    // the texture and the filter: black, blue, and something between them at the border
+    CHECK(at(140, 10) == 0);
+    CHECK(at(180, 10) == 0xff);
+    CHECK(at(163, 10) > 0x40);
+    CHECK(at(163, 10) < 0xc0);
+    gos_DestroyTexture(t);
+    gos_DeleteFont(font);
+}
+
+TEST_CASE("Text: the background is a solid rectangle, whatever is set")
+{
+    const DWORD t = make_texture(16, 0, [](int, int) { return (DWORD)0xff000000; });
+    const std::vector<uint32_t> pixels = render([&]() {
+        default_states();
+        gos_SetRenderState(gos_State_Texture, t);
+        gos_SetRenderState(gos_State_Fog, 0x00c08040);
+        gos_TextDrawBackground(10, 20, 50, 40, 0xff345678);
+        gos_SetRenderState(gos_State_Fog, 0);
+        gos_SetRenderState(gos_State_Texture, 0);
+    });
+    size_t wrong = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+            wrong += (pixels[(size_t)(H - 1 - y) * W + x] & 0xffffff) != (x >= 10 && x < 50 && y >= 20 && y < 40 ? 0x345678u : 0u);
+    CHECK(wrong == 0);
+    gos_DestroyTexture(t);
+}
+
 TEST_CASE("Batching: more than fits into one batch, and textures deleted right after use")
 {
     gos_RendererSetBatching(true);
@@ -303,6 +440,7 @@ namespace {
 // as in mclib/tgl.h, with what the shaders use
 struct ShapeVertex { float pos[3], normal[3]; DWORD light; float uv[2]; };
 struct Lights { float to_world[16][16], dir[16][4], color[16][4]; int count, pad[3]; };
+const int AMBIENT = 0, INFINITE_LIGHT = 1; // TG_LIGHT_...
 struct Scene { float fog[4], camera[4], fog_color[4], base_color[4]; };
 
 } // namespace
@@ -328,6 +466,8 @@ TEST_CASE("3D shapes: lit the same with and without a texture, for any number of
     memset(lights.data(), 0, sizeof(Lights) * NUM);
     for (int i = 0; i < NUM; ++i) {
         lights[i].dir[0][2] = -1; // shines on the shape
+        lights[i].dir[0][3] = INFINITE_LIGHT;
+        lights[i].dir[1][3] = AMBIENT;
         lights[i].color[0][0] = i / 255.0f;
         lights[i].color[1][1] = 100 / 255.0f; // ambient
         lights[i].count = 2;
@@ -370,6 +510,110 @@ TEST_CASE("3D shapes: lit the same with and without a texture, for any number of
     gos_DestroyVertexDeclaration(decl);
     for (HGOSBUFFER b : { vb, ib, lights_buffer, scene_buffer })
         gos_DestroyBuffer(b);
+}
+
+TEST_CASE("3D shapes: the same colours as TG_Shape::MultiTransformShape")
+{
+    struct Params { float flags[4], pink[4], yellow[4], green[4], highlight[4]; };
+    auto rgb = [](DWORD c, float* f) { for (int i = 0; i < 3; ++i) f[i] = (c >> (16 - 8 * i) & 0xff) / 255.0f; };
+    const DWORD PINK = 0xffff00ff, YELLOW = 0xffffff00, GREEN = 0xff00ff00, RED = 0xffff0000, BLUE = 0xff0000ff;
+
+    // the expected colours were worked out from the CPU code
+    struct Case { const char* what; DWORD vertex; bool night; float factor; bool hud, out; DWORD highlight, infinite1, infinite2, ambient, expected; };
+    const Case cases[] = {
+        { "plain colour", 0xff101010, false, 0, false, false, 0, 0x200000, 0x002000, 0x000004, 0x303014 },
+        { "clamped", 0xff808080, false, 0, false, false, 0, 0xc0c000, 0, 0x101010, 0xffff90 },
+        { "highlight after clamping", 0xff808080, false, 0, false, false, 0x100010, 0xc0c000, 0, 0x101010, 0xffffa0 },
+        { "windows by day", PINK, false, 0, false, false, 0, 0, 0, 0, 0x2f2f2f },
+        { "windows in the evening", PINK, false, 0.5f, false, false, 0, 0, 0, 0, 0x204060 },
+        { "windows at night", PINK, true, 1, false, false, 0, 0, 0, 0x010101, 0x4181c1 },
+        { "lamps by day", YELLOW, false, 0.5f, false, false, 0, 0, 0, 0x050505, 0x050505 },
+        { "lamps at night", YELLOW, true, 1, false, false, 0, 0, 0, 0, 0x102030 },
+        { "base lights by day", GREEN, false, 0, false, false, 0, 0, 0, 0, 0 },
+        { "base lights at night", GREEN, true, 1, false, false, 0, 0, 0, 0, 0x908070 },
+        { "blinking", RED, true, 1, false, false, 0, 0, 0, 0x050505, 0x050505 },
+        { "blinking", BLUE, true, 1, false, false, 0, 0, 0, 0x050505, 0x050505 },
+        { "lights out", 0xff808080, false, 0, false, true, 0, 0, 0, 0x050505, 0x050505 },
+        { "HUD element", 0xff000000, false, 0, true, false, 0, 0, 0, 0, 0xffffff },
+        { "black", 0xff000000, false, 0, false, false, 0, 0, 0, 0x102030, 0x102030 },
+    };
+
+    const float identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    gosVERTEX_FORMAT_RECORD records[] = {
+        { 0, 3, false, sizeof(ShapeVertex), offsetof(ShapeVertex, pos), gosVERTEX_ATTRIB_TYPE::FLOAT },
+        { 1, 3, false, sizeof(ShapeVertex), offsetof(ShapeVertex, normal), gosVERTEX_ATTRIB_TYPE::FLOAT },
+        { 2, 4, true, sizeof(ShapeVertex), offsetof(ShapeVertex, light), gosVERTEX_ATTRIB_TYPE::UNSIGNED_BYTE },
+        { 3, 2, false, sizeof(ShapeVertex), offsetof(ShapeVertex, uv), gosVERTEX_ATTRIB_TYPE::FLOAT } };
+    HGOSVERTEXDECLARATION decl = gos_CreateVertexDeclaration(records, 4);
+    const DWORD white = make_texture(16, 0, [](int, int) { return (DWORD)0xffffffff; });
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    HGOSBUFFER scene_buffer = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(Scene), 1, &scene);
+
+    for (const Case& c : cases) {
+        ShapeVertex v[] = { { { 0.25f, 0.25f, 0.5f }, { 0, 0, 1 }, c.vertex, { 0, 0 } }, { { 0.75f, 0.25f, 0.5f }, { 0, 0, 1 }, c.vertex, { 1, 0 } },
+                            { { 0.75f, 0.75f, 0.5f }, { 0, 0, 1 }, c.vertex, { 1, 1 } }, { { 0.25f, 0.75f, 0.5f }, { 0, 0, 1 }, c.vertex, { 0, 1 } } };
+        WORD indices[] = { 0, 1, 2, 0, 2, 3 };
+        HGOSBUFFER vb = gos_CreateBuffer(gosBUFFER_TYPE::VERTEX, gosBUFFER_USAGE::STATIC_DRAW, sizeof(ShapeVertex), 4, v);
+        HGOSBUFFER ib = gos_CreateBuffer(gosBUFFER_TYPE::INDEX, gosBUFFER_USAGE::STATIC_DRAW, sizeof(WORD), 6, indices);
+
+        std::vector<Lights> lights(32);
+        memset(lights.data(), 0, sizeof(Lights) * lights.size());
+        Lights& l = lights[0];
+        l.count = 4;
+        l.dir[0][3] = AMBIENT; // not where it usually is
+        rgb(c.ambient, l.color[0]);
+        l.dir[1][2] = l.dir[2][2] = -1;
+        l.dir[1][3] = l.dir[2][3] = INFINITE_LIGHT;
+        rgb(c.infinite1, l.color[1]);
+        rgb(c.infinite2, l.color[2]);
+        l.dir[3][2] = 1; // from behind
+        l.dir[3][3] = INFINITE_LIGHT;
+        rgb(0xffffff, l.color[3]);
+        HGOSBUFFER lights_buffer = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(Lights), (uint32_t)lights.size(), lights.data());
+
+        Params p;
+        memset(&p, 0, sizeof(p));
+        p.flags[0] = c.night; p.flags[1] = c.factor; p.flags[2] = c.hud; p.flags[3] = c.out;
+        rgb(0x4080c0, p.pink);
+        rgb(0x102030, p.yellow);
+        rgb(0x908070, p.green);
+        rgb(c.highlight, p.highlight);
+
+        for (DWORD texture : { white, (DWORD)0 }) {
+            CAPTURE(c.what);
+            CAPTURE(texture);
+            const std::vector<uint32_t> pixels = render([&]() {
+                default_states();
+                gos_SetRenderState(gos_State_Texture, texture);
+                HGOSRENDERMATERIAL mat = gos_getRenderMaterial(texture ? "gos_tex_vertex_lighted" : "gos_vertex_lighted");
+                const float viewport[4] = { 0, 0, (float)W, (float)H };
+                const float offset[4] = { 0, 0, 0, 0 };
+                gos_SetRenderMaterialParameterMat4(mat, "world_", identity);
+                gos_SetRenderMaterialParameterMat4(mat, "wvp_", identity);
+                gos_SetRenderMaterialParameterMat4(mat, "projection_", gos_GetProjection());
+                gos_SetRenderMaterialParameterFloat4(mat, "vp", viewport);
+                gos_SetRenderMaterialParameterFloat4(mat, "light_offset_", offset);
+                gos_SetRenderMaterialParameterFloat4(mat, "shape_flags_", p.flags);
+                gos_SetRenderMaterialParameterFloat4(mat, "hot_pink_", p.pink);
+                gos_SetRenderMaterialParameterFloat4(mat, "hot_yellow_", p.yellow);
+                gos_SetRenderMaterialParameterFloat4(mat, "hot_green_", p.green);
+                gos_SetRenderMaterialParameterFloat4(mat, "highlight_", p.highlight);
+                gos_SetRenderMaterialUniformBlockBindingPoint(mat, "LightsData", 0);
+                gos_SetRenderMaterialUniformBlockBindingPoint(mat, "SceneData", 1);
+                gos_BindBufferBase(lights_buffer, 0);
+                gos_BindBufferBase(scene_buffer, 1);
+                gos_ApplyRenderMaterial(mat);
+                gos_RenderIndexedArray(ib, vb, decl);
+            });
+            CHECK((pixels[(size_t)H / 2 * W + W / 2] & 0xffffff) == c.expected);
+        }
+        for (HGOSBUFFER b : { vb, ib, lights_buffer })
+            gos_DestroyBuffer(b);
+    }
+    gos_DestroyTexture(white);
+    gos_DestroyVertexDeclaration(decl);
+    gos_DestroyBuffer(scene_buffer);
 }
 
 TEST_CASE("Anti-aliasing: the window has the samples asked for")

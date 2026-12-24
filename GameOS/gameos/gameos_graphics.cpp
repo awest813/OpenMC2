@@ -219,6 +219,7 @@ class gosRenderMaterial {
 
 		static const std::string s_mvp;
 		static const std::string s_fog_color;
+		static const std::string s_specular_scale;
     public:
         static gosRenderMaterial* load(const char* shader, const gosMaterialVariation& mvar) {
             gosASSERT(shader);
@@ -239,6 +240,7 @@ class gosRenderMaterial {
             
             pmat->name_ = new char[strlen(shader) + 1];
             strcpy(pmat->name_, shader);
+            pmat->program_name_ = sh_name;
 
             pmat->onLoad();
 
@@ -258,12 +260,13 @@ class gosRenderMaterial {
         static void destroy(gosRenderMaterial* pmat) {
             gosASSERT(pmat);
             if(pmat->program_) {
-                glsl_program::deleteProgram(pmat->name_);
+                glsl_program::deleteProgram(pmat->program_name_.c_str());
                 pmat->program_ = 0;
             }
 
             delete[] pmat->name_;
             pmat->name_ = 0;
+            delete pmat;
         }
 
         void checkReload()
@@ -341,6 +344,14 @@ class gosRenderMaterial {
             return true;
 		}
 
+		// whether the colour in frgb is added (gos_State_Specular)
+		bool setSpecular(bool enabled) {
+            const float scale = enabled ? 1.0f : 0.0f;
+            const float v[4] = { scale, scale, scale, 0.0f };
+            program_->setFloat4(s_specular_scale, v);
+            return true;
+		}
+
         void apply() {
             gosASSERT(program_);
             program_->apply();
@@ -385,6 +396,7 @@ class gosRenderMaterial {
 
         glsl_program* program_;
         char* name_;
+        std::string program_name_; // with the suffix of the variation
         GLint pos_loc;
         GLint color_loc;
         GLint spec_color_and_fog_loc;
@@ -393,6 +405,7 @@ class gosRenderMaterial {
 
 const std::string gosRenderMaterial::s_mvp = std::string("mvp");
 const std::string gosRenderMaterial::s_fog_color = std::string("fog_color");
+const std::string gosRenderMaterial::s_specular_scale = std::string("specular_scale");
 
 class gosMesh {
     public:
@@ -427,6 +440,7 @@ class gosMesh {
 
             GLuint b[] = {pmesh->vb_, pmesh->ib_};
             glDeleteBuffers(sizeof(b)/sizeof(b[0]), b);
+            delete pmesh;
         }
 
         bool addVertices(gos_VERTEX* vertices, int count) {
@@ -1198,6 +1212,8 @@ class gosRenderer {
         graphics::RenderContextHandle getRenderContextHandle() { return ctx_h_; }
 
         uint32_t getRenderState(gos_RenderState render_state) { return curStates_[render_state]; }
+        // set, but maybe not applied yet
+        uint32_t getRequestedRenderState(gos_RenderState render_state) const { return renderStates_[render_state]; }
 
         gosRenderMaterial* selectBasicRenderMaterial(const RenderState& rs) const ;
         gosRenderMaterial* selectLightedRenderMaterial(const RenderState& rs) const ;
@@ -1404,10 +1420,11 @@ void gosRenderer::destroy() {
     gosMesh::destroy(points_);
     gosMesh::destroy(text_);
 
-    for(size_t i=0; i<fontList_.size(); i++) {
+    for(size_t i=0; i<materialList_.size(); i++) {
         gosRenderMaterial::destroy(materialList_[i]);
     }
     materialList_.clear();
+    materialDB_.clear();
 
     // delete fonts before textures, because they refer them
     for(size_t i=0; i<fontList_.size(); i++) {
@@ -1756,9 +1773,11 @@ void gosRenderer::flushBatch()
     applyRenderStates(batchStates_);
     num_batches_++;
 
+    const bool specular = batchStates_[gos_State_Specular] != 0;
     if(type == BATCH_LINES) {
         basic_material_->setTransform(projection_);
         basic_material_->setFogColor(fog_color_);
+        basic_material_->setSpecular(specular);
         lines_->draw(basic_material_);
         lines_->rewind();
     } else {
@@ -1767,6 +1786,7 @@ void gosRenderer::flushBatch()
 
         mat->setTransform(projection_);
         mat->setFogColor(fog_color_);
+        mat->setSpecular(specular);
         indexed_tris_->drawIndexed(mat);
         indexed_tris_->rewind();
     }
@@ -1817,6 +1837,7 @@ void gosRenderer::drawPoints(gos_VERTEX* vertices, int count) {
         applyRenderStates();
         basic_material_->setTransform(projection_);
 		basic_material_->setFogColor(fog_color_);
+        basic_material_->setSpecular(curStates_[gos_State_Specular] != 0);
         points_->draw(basic_material_);
         points_->rewind();
     } 
@@ -1828,6 +1849,7 @@ void gosRenderer::drawPoints(gos_VERTEX* vertices, int count) {
     applyRenderStates();
     basic_material_->setTransform(projection_);
     basic_material_->setFogColor(fog_color_);
+    basic_material_->setSpecular(curStates_[gos_State_Specular] != 0);
     points_->draw(basic_material_);
     points_->rewind();
 
@@ -1951,7 +1973,7 @@ int findTextBreak(const char* text, const int count, const gosFont* font, const 
 
         int cur_width = 0;
         for(int j=0;j<break_pos;++j) {
-            cur_width += font->getCharAdvance(text[pos + j]);
+            cur_width += font->getCharAdvance((unsigned char)text[pos + j]);
         }
 
         // if next possible break will not fit, then return now
@@ -1960,6 +1982,9 @@ int findTextBreak(const char* text, const int count, const gosFont* font, const 
             if(pos == 0) { // handle case when only one word in line and it does not fit it, just return whole line
                 width = cur_width;
                 pos = break_pos;
+                // no room at all, not even for a space or an empty line: always go on, the callers loop
+                if(pos == 0)
+                    pos = 1;
             }
             break;
         } else {
@@ -2107,7 +2132,7 @@ void gosRenderer::drawText(const char* text) {
 
         for(int i=0; i<num_chars; ++i) {
 
-            const char c = text[i + pos];
+            const unsigned char c = (unsigned char)text[i + pos]; // the fonts go up to 255
 
             const gosGlyphMetrics& gm = font->getGlyphMetrics(c);
             int char_off_x = gm.minx;
@@ -2132,12 +2157,11 @@ void gosRenderer::drawText(const char* text) {
         y += font_height;
         pos += num_chars;
     }
-    // FIXME: save states before messing with it, because user code can set its ow and does not know that something was changed by us
-    
-    int prev_texture = getRenderState(gos_State_Texture);
-    
-    // All states are set by client code
-    // so we only set font texture
+    // All states are set by client code, which does not know that these two are changed here. What it
+    // has set may not have been applied yet, so getRenderState() is of no use
+    const uint32_t prev_texture = renderStates_[gos_State_Texture];
+    const uint32_t prev_filter = renderStates_[gos_State_Filter];
+
     setRenderState(gos_State_Texture, tex_id);
     setRenderState(gos_State_Filter, gos_FilterNone);
 
@@ -2167,6 +2191,7 @@ void gosRenderer::drawText(const char* text) {
     text_->rewind();
 
     setRenderState(gos_State_Texture, prev_texture);
+    setRenderState(gos_State_Filter, prev_filter);
 
     afterDrawCall();
 }
@@ -2719,35 +2744,27 @@ void __stdcall gos_TextDraw( const char *Message, ... )
 
 void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom, DWORD Color )
 {
-    // TODO: Is it correctly Implemented?
     gosASSERT(g_gos_renderer);
 
-    //PAUSE((""));
-
     gos_VERTEX v[4];
-    v[0].x = (float)Left;
-    v[0].y = (float)Top;
-    v[0].z = 0;
-	v[0].argb = Color;
-	v[0].frgb = 0;
-	v[0].u = 0;	
-	v[0].v = 0;	
-    memcpy(&v[1], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[2], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[3], &v[0], sizeof(gos_VERTEX));
-    v[1].x = (float)Right;
-    v[1].u = 1.0f;
+    memset(v, 0, sizeof(v));
+    for(gos_VERTEX& vertex : v) {
+        vertex.rhw = 1.0f;
+        vertex.argb = Color;
+        vertex.frgb = 0xff000000; // no fog
+    }
+    v[0].x = v[3].x = (float)Left;
+    v[1].x = v[2].x = (float)Right;
+    v[0].y = v[1].y = (float)Top;
+    v[2].y = v[3].y = (float)Bottom;
 
-    v[2].x = (float)Right;
-    v[2].y = (float)Bottom;
-    v[2].u = 1.0f;
-    v[2].v = 0.0f;
-
-    v[1].y = (float)Bottom;
-    v[1].v = 1.0f;
-
-    if(g_disable_quads == false )
+    if(g_disable_quads == false ) {
+        // a solid rectangle, whatever texture was used last
+        const DWORD prev_texture = g_gos_renderer->getRequestedRenderState(gos_State_Texture);
+        g_gos_renderer->setRenderState(gos_State_Texture, 0);
         g_gos_renderer->drawQuads(v, 4);
+        g_gos_renderer->setRenderState(gos_State_Texture, prev_texture);
+    }
 }
 
 void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, float Size, bool WordWrap, bool Proportional, bool Bold, bool Italic, DWORD WrapType/*=0*/, bool DisableEmbeddedCodes/*=0*/)
@@ -2815,7 +2832,7 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
             max_width = max_width > cur_width ? max_width : cur_width;
             cur_width = 0;
         } else {
-            const int cw = font->getCharAdvance(*txtptr);
+            const int cw = font->getCharAdvance((unsigned char)*txtptr);
             cur_width += cw;
         }
         txtptr++;
@@ -2943,6 +2960,7 @@ void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
     gosASSERT(g_gos_renderer);
 	bool rv = g_gos_renderer->deleteBuffer(buffer);
     (void)rv;
+	glDeleteBuffers(1, &buffer->buffer_);
 	delete buffer;
 }
 

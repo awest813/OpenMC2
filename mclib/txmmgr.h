@@ -1057,6 +1057,7 @@ class MC_TextureManager
 		
 		//Sends down the triangle lists
 		void renderLists (void);
+		void drawVertexNode (MC_VertexArrayNode &node);
 
 		DWORD getWidth( DWORD nodeId )
 		{

@@ -37,7 +37,7 @@ float calc_fog_factor(in vec3 wpos, in vec3 cam_pos)
     return factor;
 }
 
-vec3 apply_fog(in vec3 color, in vec3 wpos, in vec3 cam_pos)
+vec3 apply_fog(in vec3 color, in vec3 wpos)
 {
     float use_fog = dot(g_scene.fogColor.xyz, vec3(1.0));
 
