@@ -12,6 +12,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # the version of the packages, empty (the commit is used) for anything but tags
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
 jobs:
   linux:
     name: Linux ${{ matrix.arch }} ${{ matrix.compiler }}
@@ -87,7 +91,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake --preset relwithdebinfo -DMC2_BUILD_TESTS=OFF
+          cmake --preset relwithdebinfo -DMC2_BUILD_TESTS=OFF -DMC2_VERSION="$TAG"
           cmake --build --preset relwithdebinfo
 
       - name: Make the AppImage
@@ -157,7 +161,7 @@ jobs:
           restore-keys: vcpkg-x64-windows-
 
       - name: Configure
-        run: cmake --preset windows-msvc
+        run: cmake --preset windows-msvc "-DMC2_VERSION=$env:TAG"
 
       - name: Build
         run: cmake --build --preset windows-msvc-release -- /m
@@ -205,3 +209,26 @@ jobs:
           path: package/
           if-no-files-found: error
           retention-days: 90
+
+  # Pushing a tag like v1.0 publishes the packages, if everything above succeeded.
+  # A tag with a "-" in it (v1.0-beta1) is marked as a pre-release.
+  release:
+    name: Release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: [linux, appimage, sanitizers, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openmc2-*
+          path: packages
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: packaging/publish_release.sh packages "$TAG"

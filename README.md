@@ -67,6 +67,7 @@ sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` bloc
 Ready to run packages
 =====================
 
+Released versions are on the "Releases" page on GitHub.
 Every run of the CI workflow (the "Actions" tab on GitHub, sign in to download) makes these packages.
 They have the program without the game data:
 
@@ -80,6 +81,9 @@ How to make the game data is described under "Building data" in the build manual
 `mc2-windows-x64-msvc` and `mc2-linux-*` downloads.
 
 The first start only checks the graphics card and ends, start the game again after it.
+
+To release a version, push a tag that starts with `v`: `git tag v0.1 && git push origin v0.1`. If all builds and tests
+succeed, CI publishes the packages under that name (as a pre-release if there is a `-` in it, like `v0.1-beta1`).
 
 To make the packages yourself: `packaging/make_appimage.sh build/relwithdebinfo` on Linux,
 `cpack --config build/windows-msvc/CPackConfig.cmake -C RelWithDebInfo` on Windows.
