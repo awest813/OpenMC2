@@ -1,6 +1,7 @@
 #ifndef MIPMAP_H
 #define MIPMAP_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <vector>
 
