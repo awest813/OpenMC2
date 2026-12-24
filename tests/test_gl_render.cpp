@@ -152,6 +152,34 @@ TEST_CASE("Batching: the picture is the same")
     }
 }
 
+TEST_CASE("Colours: the same with and without a texture")
+{
+    const DWORD white = make_texture(16, 0, [](int, int) { return (DWORD)0xffffffff; });
+    for (DWORD color : { 0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xff123456u }) {
+        for (DWORD texture : { (DWORD)0, white }) {
+            CAPTURE(color);
+            CAPTURE(texture);
+            const std::vector<uint32_t> pixels = render([&]() {
+                default_states();
+                gos_SetRenderState(gos_State_Texture, texture);
+                gos_VERTEX q[] = { vertex(0, 0, 0, 0, 0, color), vertex(20, 0, 0, 1, 0, color),
+                                   vertex(20, 20, 0, 1, 1, color), vertex(0, 20, 0, 0, 1, color) };
+                gos_DrawQuads(q, 4);
+                gos_SetRenderState(gos_State_Texture, 0);
+                gos_VERTEX l[] = { vertex(40, 30.5f, 0, 0, 0, color), vertex(80, 30.5f, 0, 0, 0, color) };
+                gos_DrawLines(l, 2);
+                gos_VERTEX p = vertex(100.5f, 50.5f, 0, 0, 0, color);
+                gos_DrawPoints(&p, 1);
+            });
+            auto at = [&](int x, int y) { return pixels[(size_t)(H - 1 - y) * W + x] & 0xffffff; };
+            CHECK(at(10, 10) == (color & 0xffffff));
+            CHECK(at(60, 30) == (color & 0xffffff));
+            CHECK(at(100, 50) == (color & 0xffffff));
+        }
+    }
+    gos_DestroyTexture(white);
+}
+
 TEST_CASE("Batching: more than fits into one batch, and textures deleted right after use")
 {
     gos_RendererSetBatching(true);
@@ -160,7 +188,7 @@ TEST_CASE("Batching: more than fits into one batch, and textures deleted right a
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; x += 10) {
                 const float fx = (float)x, fy = (float)y;
-                const DWORD c = 0xff000000 | (DWORD)(y << 8) | (DWORD)(x / 10) * 0x10001;
+                const DWORD c = 0xff000000 | (DWORD)(y << 8) | (DWORD)(x / 10);
                 gos_VERTEX q[] = { vertex(fx, fy, 0, 0, 0, c), vertex(fx + 10, fy, 0, 0, 0, c),
                                    vertex(fx + 10, fy + 1, 0, 0, 0, c), vertex(fx, fy + 1, 0, 0, 0, c) };
                 gos_DrawQuads(q, 4);
@@ -177,7 +205,7 @@ TEST_CASE("Batching: more than fits into one batch, and textures deleted right a
     size_t wrong = 0;
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
-            const uint32_t expected = x < 10 && y < 10 ? 0x123456 : (uint32_t)(y << 8 | (x / 10) * 0x10001);
+            const uint32_t expected = x < 10 && y < 10 ? 0x123456 : (uint32_t)(y << 8 | x / 10);
             wrong += (pixels[(size_t)(H - 1 - y) * W + x] & 0xffffff) != expected;
         }
     }
