@@ -53,6 +53,7 @@ sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` bloc
   Frames are not drawn more often than that. `0`, the default, is the original's behaviour: one step per frame
 * `l AntiAlias = 4` smooths edges with this many samples per pixel (`0`, the default, is off)
 * `l Mipmaps = 1` smooths distant textures, except those the original excluded. `2` includes them, `0`, the default, is off
+* `l Anisotropy = 8` keeps mipmapped ground textures sharp at flat angles (2 to 16; `0`, the default, is off). Needs `Mipmaps`
 * `l AudioRate = 48000` is the output sample rate, `22050` is what the original used
 
 `AntiAlias`, `Mipmaps` and `AudioRate` take effect when the game is started again.

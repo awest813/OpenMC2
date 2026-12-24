@@ -250,6 +250,7 @@ typedef struct
 	bool	canSkipDrawing;			// set by the application: several fixed steps may run without drawing in between
 	int		antiAliasSamples;		// samples per pixel, 0 = off; used when the window is created
 	int		mipmaps;				// 0 = off, 1 = textures without gosHint_DisableMipmap, 2 = all; used when a texture is created
+	int		anisotropy;				// anisotropic filtering of mipmapped textures, samples (2-16), 0 = off
 	int		audioRate;				// output sample rate in Hz, 0 = default (48000); used when audio is started
 
 	int		bitDepth;				// 16 or 32
@@ -2676,6 +2677,7 @@ HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage
 void __stdcall gos_DestroyBuffer(HGOSBUFFER buffer);
 void __stdcall gos_UpdateBuffer(HGOSBUFFER buffer, void* data, size_t offset, size_t num_bytes);
 void __stdcall gos_BindBufferBase(HGOSBUFFER buffer, uint32_t slot);
+void __stdcall gos_BindBufferRange(HGOSBUFFER buffer, uint32_t slot, size_t offset, size_t num_bytes); // offset: multiple of 256
 
 uint32_t gos_GetBufferSizeBytes(HGOSBUFFER buffer);
 

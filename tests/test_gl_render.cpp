@@ -267,6 +267,111 @@ TEST_CASE("Mipmaps: used where they are allowed, also after a texture has change
     Environment.mipmaps = 0;
 }
 
+TEST_CASE("Anisotropic filtering: sharper where a texture is squeezed in one direction")
+{
+    if (!GLEW_EXT_texture_filter_anisotropic) {
+        MESSAGE("not supported by the driver");
+        return;
+    }
+    // rows are squeezed 8 times, columns are not: they should still be seen
+    Environment.mipmaps = 1;
+    const DWORD t = make_texture(128, 0, [](int x, int) { return (DWORD)(x / 4 % 2 ? 0xffffffff : 0xff000000); });
+    auto contrast = [&](DWORD filter) {
+        const std::vector<uint32_t> pixels = render([&]() {
+            default_states();
+            gos_SetRenderState(gos_State_Texture, t);
+            gos_SetRenderState(gos_State_Filter, filter);
+            gos_VERTEX q[] = { vertex(0, 0, 0, 0, 0, 0xffffffff), vertex(128, 0, 0, 1, 0, 0xffffffff),
+                               vertex(128, 16, 0, 1, 1, 0xffffffff), vertex(0, 16, 0, 0, 1, 0xffffffff) };
+            gos_DrawQuads(q, 4);
+        });
+        const size_t row = (size_t)(H - 1 - 8) * W;
+        return std::abs((int)(pixels[row + 66] & 0xff) - (int)(pixels[row + 70] & 0xff));
+    };
+    CHECK(contrast(gos_FilterBiLinear) < 30);
+    Environment.anisotropy = 8;
+    CHECK(contrast(gos_FilterBiLinear) > 200);
+    CHECK(contrast(gos_FilterNone) == 255);
+    Environment.anisotropy = 0;
+    CHECK(contrast(gos_FilterBiLinear) < 30);
+    Environment.mipmaps = 0;
+    gos_DestroyTexture(t);
+}
+
+namespace {
+
+// as in mclib/tgl.h, with what the shaders use
+struct ShapeVertex { float pos[3], normal[3]; DWORD light; float uv[2]; };
+struct Lights { float to_world[16][16], dir[16][4], color[16][4]; int count, pad[3]; };
+struct Scene { float fog[4], camera[4], fog_color[4], base_color[4]; };
+
+} // namespace
+
+TEST_CASE("3D shapes: lit the same with and without a texture, for any number of lights")
+{
+    const float identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    ShapeVertex v[] = { { { 0.25f, 0.25f, 0.5f }, { 0, 0, 1 }, 0xff301008, { 0, 0 } }, { { 0.75f, 0.25f, 0.5f }, { 0, 0, 1 }, 0xff301008, { 1, 0 } },
+                        { { 0.75f, 0.75f, 0.5f }, { 0, 0, 1 }, 0xff301008, { 1, 1 } }, { { 0.25f, 0.75f, 0.5f }, { 0, 0, 1 }, 0xff301008, { 0, 1 } } };
+    WORD indices[] = { 0, 1, 2, 0, 2, 3 };
+    HGOSBUFFER vb = gos_CreateBuffer(gosBUFFER_TYPE::VERTEX, gosBUFFER_USAGE::STATIC_DRAW, sizeof(ShapeVertex), 4, v);
+    HGOSBUFFER ib = gos_CreateBuffer(gosBUFFER_TYPE::INDEX, gosBUFFER_USAGE::STATIC_DRAW, sizeof(WORD), 6, indices);
+    gosVERTEX_FORMAT_RECORD records[] = {
+        { 0, 3, false, sizeof(ShapeVertex), offsetof(ShapeVertex, pos), gosVERTEX_ATTRIB_TYPE::FLOAT },
+        { 1, 3, false, sizeof(ShapeVertex), offsetof(ShapeVertex, normal), gosVERTEX_ATTRIB_TYPE::FLOAT },
+        { 2, 4, true, sizeof(ShapeVertex), offsetof(ShapeVertex, light), gosVERTEX_ATTRIB_TYPE::UNSIGNED_BYTE },
+        { 3, 2, false, sizeof(ShapeVertex), offsetof(ShapeVertex, uv), gosVERTEX_ATTRIB_TYPE::FLOAT } };
+    HGOSVERTEXDECLARATION decl = gos_CreateVertexDeclaration(records, 4);
+
+    const int NUM = 128, PER_BINDING = 32;
+    REQUIRE(sizeof(Lights) * PER_BINDING % 256 == 0);
+    std::vector<Lights> lights(NUM);
+    memset(lights.data(), 0, sizeof(Lights) * NUM);
+    for (int i = 0; i < NUM; ++i) {
+        lights[i].dir[0][2] = -1; // shines on the shape
+        lights[i].color[0][0] = i / 255.0f;
+        lights[i].color[1][1] = 100 / 255.0f; // ambient
+        lights[i].count = 2;
+    }
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    HGOSBUFFER lights_buffer = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(Lights), NUM, lights.data());
+    HGOSBUFFER scene_buffer = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(Scene), 1, &scene);
+    const DWORD white = make_texture(16, 0, [](int, int) { return (DWORD)0xffffffff; });
+
+    for (int light : { 0, 31, 32, 100, 127 }) {
+        for (DWORD texture : { white, (DWORD)0 }) {
+            CAPTURE(light);
+            CAPTURE(texture);
+            const std::vector<uint32_t> pixels = render([&]() {
+                default_states();
+                gos_SetRenderState(gos_State_Texture, texture);
+                HGOSRENDERMATERIAL mat = gos_getRenderMaterial(texture ? "gos_tex_vertex_lighted" : "gos_vertex_lighted");
+                const float viewport[4] = { 0, 0, (float)W, (float)H };
+                const float offset[4] = { (float)(light % PER_BINDING), 0, 0, 0 };
+                gos_SetRenderMaterialParameterMat4(mat, "world_", identity);
+                gos_SetRenderMaterialParameterMat4(mat, "wvp_", identity);
+                gos_SetRenderMaterialParameterMat4(mat, "projection_", gos_GetProjection());
+                gos_SetRenderMaterialParameterFloat4(mat, "vp", viewport);
+                gos_SetRenderMaterialParameterFloat4(mat, "light_offset_", offset);
+                gos_SetRenderMaterialUniformBlockBindingPoint(mat, "LightsData", 0);
+                gos_SetRenderMaterialUniformBlockBindingPoint(mat, "SceneData", 1);
+                gos_BindBufferRange(lights_buffer, 0, sizeof(Lights) * (light / PER_BINDING * PER_BINDING), sizeof(Lights) * PER_BINDING);
+                gos_BindBufferBase(scene_buffer, 1);
+                gos_ApplyRenderMaterial(mat);
+                gos_RenderIndexedArray(ib, vb, decl);
+            });
+            // vertex colour + ambient + light
+            const uint32_t expected = (uint32_t)(0x30 + light) << 16 | (0x10 + 100) << 8 | 0x08;
+            CHECK((pixels[(size_t)H / 2 * W + W / 2] & 0xffffff) == expected);
+            CHECK((pixels[(size_t)H / 2 * W + W / 8] & 0xffffff) == 0);
+        }
+    }
+    gos_DestroyTexture(white);
+    gos_DestroyVertexDeclaration(decl);
+    for (HGOSBUFFER b : { vb, ib, lights_buffer, scene_buffer })
+        gos_DestroyBuffer(b);
+}
+
 TEST_CASE("Anti-aliasing: the window has the samples asked for")
 {
     GLint samples = 0;

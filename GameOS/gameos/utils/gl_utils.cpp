@@ -330,6 +330,20 @@ void setSamplerParams(TexType tt, TexAddressMode address_mode, TexFilterMode fil
 
 }
 
+void setAnisotropy(TexType tt, int samples) {
+
+    static GLfloat max_samples = -1.0f;
+    if(max_samples < 0.0f) {
+        max_samples = 1.0f;
+        if(GLEW_EXT_texture_filter_anisotropic)
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &max_samples);
+    }
+    if(max_samples <= 1.0f)
+        return;
+    const GLfloat wanted = samples > 1 ? (GLfloat)samples : 1.0f;
+    glTexParameterf(getTexType(tt), GL_TEXTURE_MAX_ANISOTROPY_EXT, wanted < max_samples ? wanted : max_samples);
+}
+
 void getTextureData(const Texture& t, int lod, unsigned char* poutdata, TexFormat format/*= TF_COUNT*/) {
 
     glBindTexture(GL_TEXTURE_2D, t.id);

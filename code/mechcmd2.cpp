@@ -2748,6 +2748,7 @@ void __stdcall GetGameOSEnvironment(const char* CommandLine )
 	Environment.canSkipDrawing			= false;
 	Environment.antiAliasSamples		= 0;
 	Environment.mipmaps					= 0;
+	Environment.anisotropy				= 0;
 	Environment.audioRate				= 48000;
 
 #ifndef LINUX_BUILD

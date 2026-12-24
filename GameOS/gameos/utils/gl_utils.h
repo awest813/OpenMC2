@@ -86,6 +86,8 @@ static int ogl_check_val(T input, T reference, const char* message)
 }
 
 Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata);
+// Of the bound texture. samples: 2 - 16, or less for none. Limited to what the driver has
+void setAnisotropy(TexType tt, int samples);
 // Builds all smaller levels of a texture from the 4 channel pixels of the first one (GL_RGBA or GL_BGRA)
 void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool opaque);
 Texture createDynamicTexture(int w, int h, TexFormat fmt);

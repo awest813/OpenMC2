@@ -1596,6 +1596,8 @@ void gosRenderer::applyRenderStates(const RenderState& states) {
            glBindTexture(GL_TEXTURE_2D, tex->getTextureId());
            setSamplerParams(tex->getTextureType(), address_mode,
                    filter == TFM_LINEAR && tex->hasMipmaps() ? TFM_LNEAR_MIPMAP_LINEAR : filter);
+           if(tex->hasMipmaps())
+               setAnisotropy(tex->getTextureType(), filter == TFM_LINEAR ? Environment.anisotropy : 0);
 
            gosTextureInfo texinfo;
            tex->getTextureInfo(&texinfo);
@@ -2280,6 +2282,11 @@ bool gos_CreateRenderer(HGOSWINDOW win, int w, int h) {
     // needed by older GLEW versions to load core profile entry points
     glewExperimental = GL_TRUE;
     GLenum err = glewInit();
+#ifdef GLEW_ERROR_NO_GLX_DISPLAY
+    // Not an error: the context was made with EGL (e.g. on Wayland). OpenGL itself is loaded by then
+    if (GLEW_ERROR_NO_GLX_DISPLAY == err)
+        err = GLEW_OK;
+#endif
     if (GLEW_OK != err)
     {
         SPEW(("GLEW", "Error: %s\n", glewGetErrorString(err)));
@@ -2937,6 +2944,14 @@ void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
 	bool rv = g_gos_renderer->deleteBuffer(buffer);
     (void)rv;
 	delete buffer;
+}
+
+void __stdcall gos_BindBufferRange(gosBuffer* buffer, uint32_t slot, size_t offset, size_t num_bytes)
+{
+	gosASSERT(buffer);
+	gosASSERT(offset + num_bytes <= gos_GetBufferSizeBytes(buffer));
+
+	glBindBufferRange(getGLBufferType(buffer->type_), slot, buffer->buffer_, offset, num_bytes);
 }
 
 void __stdcall gos_BindBufferBase(gosBuffer* buffer, uint32_t slot)

@@ -78,6 +78,7 @@ public:
 	long	fixedTimestep;	// game logic steps per second, 0 = one step per frame
 	long	antiAlias;		// samples per pixel, 0 = off (needs a restart)
 	long	mipmaps;		// 0 = off, 1 = where the original allows them, 2 = all textures (needs a restart)
+	long	anisotropy;		// anisotropic filtering samples, 0 = off (needs mipmaps)
 	long	audioRate;		// output sample rate in Hz (needs a restart)
 
 	// the resolution missions run at, which is resolutionX x resolutionY unless uiScale enlarges the interface

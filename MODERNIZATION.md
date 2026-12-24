@@ -58,8 +58,10 @@ The plan below fixes these in that order, so that the project always stays shipp
 | 2.6 Depth buffer | ✅ 24-bit |
 | 2.2/2.3 Arbitrary resolutions, UI scaling | 🟡 Any `ResolutionX`/`ResolutionY` from 640x480: the widest layout that fits is centered instead of the 1920 one running off the screen. `UIScale` (percent, 0 = automatic, default 100) runs the game at a lower logical resolution in the same window. Not checked with the game data |
 | 2.5 Fixed timestep | 🟡 Option `FixedTimestep` (Hz), off by default. Steps are caught up without drawing only during a mission, at most 0.25 s. Not checked with the game data |
-| 2.6/3.7 MSAA, mipmaps | 🟡 Options `AntiAlias` and `Mipmaps`, off by default. The smoothing itself was not seen yet: Mesa's software driver does not do it for windows, it needs a real GPU. Mipmap colours are weighted by alpha, so cut-out textures get no dark edges. No anisotropic filtering |
+| 2.6/3.7 MSAA, mipmaps | 🟡 Options `AntiAlias` and `Mipmaps`, off by default. The smoothing itself was not seen yet: Mesa's software driver does not do it for windows, it needs a real GPU. Mipmap colours are weighted by alpha, so cut-out textures get no dark edges. `Anisotropy` works with mipmaps, off by default |
 | Colours of untextured shapes | ✅ Lines, points and filled boxes had red and blue swapped, unlike textured ones. So had the fog of everything but 3D objects, which `txmmgr.cpp` converts itself. Tested in `mc2_render_tests` |
+| 3D objects drawn by shaders | ✅ The list of lights overflowed from 256 different sets in a frame, and shaders read past their array from 32 on. Shapes without a texture get their own working shader (it took the normal for the colour and ignored the matrices) |
+| Wayland/EGL | ✅ GLEW reports an error there although OpenGL is loaded, the game no longer gives up |
 | 3.5 Draw batching | ✅ Consecutive `gos_Draw*` calls with equal render states are sent together, in the original order. `mc2_render_tests` compares the pixels with unbatched drawing. `MC2_NO_BATCHING=1` turns it off |
 | Phase 4 48 kHz output | ✅ `AudioRate`, 48000 by default, 22050 gives the original's |
 | Phase 7 Heaps | 🟡 Blocks of a `UserHeap` are freed when it is destroyed, like in the original; freeing one that is not on the heap (any more) is ignored. `MC2_KEEP_HEAPS=1` keeps them allocated. Not checked in a mission. The MLR/gosFX/Stuff heaps still don't own their blocks |
@@ -88,10 +90,8 @@ measured with a real mission, so they should not be done without the game data (
 | Gap | Why it is open |
 |---|---|
 | Checking resolutions, UI scaling, the fixed timestep and heap freeing in real missions | Written without the game data: go through every screen at odd sizes, play missions with `FixedTimestep`, and run some under ASan |
-| Untextured hardware-drawn 3D shapes | `gos_vertex_lighted.vert` reads its colour from location 1, which is the normal in `TG_HWTypeVertex`, and ignores the matrices `txmmgr.cpp` sets. Find out whether the game draws such shapes, then write the shader like `gos_tex_vertex_lighted` |
 | Menus for the new options | The options screen comes from the game data |
 | Interpolated drawing between fixed steps (2.5) | Without it the frame rate is limited to the step rate |
-| Anisotropic filtering (3.7) | Changes the picture; should be an option that is off by default |
 | Stream buffers, state caching (3.3-3.4) | Needs a profile of a real mission |
 | GL 3.3 context (3.1), lighting in shaders (3.9) | Shaders use GLSL 4.20; the lighting has to match the CPU result |
 | Streamed music (Phase 4) | Not started |

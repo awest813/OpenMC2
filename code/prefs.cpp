@@ -117,6 +117,7 @@ CPrefs::CPrefs() {
 	fixedTimestep = 0;
 	antiAlias = 0;
 	mipmaps = 0;
+	anisotropy = 0;
 	audioRate = 48000;
 
 #if 0
@@ -344,6 +345,9 @@ int CPrefs::load( const char* pFileName ) {
 			result = prefsFile->readIdLong( "Mipmaps", mipmaps );
 			if ( result != NO_ERR || mipmaps < 0 || mipmaps > 2 )
 				mipmaps = 0;
+			result = prefsFile->readIdLong( "Anisotropy", anisotropy );
+			if ( result != NO_ERR || anisotropy < 0 || anisotropy > 16 )
+				anisotropy = 0;
 			result = prefsFile->readIdLong( "AudioRate", audioRate );
 			if ( result != NO_ERR || audioRate < 11025 || audioRate > 192000 )
 				audioRate = 48000;
@@ -416,6 +420,7 @@ int CPrefs::save() {
 			result = prefsFile->writeIdLong( "FixedTimestep", fixedTimestep );
 			result = prefsFile->writeIdLong( "AntiAlias", antiAlias );
 			result = prefsFile->writeIdLong( "Mipmaps", mipmaps );
+			result = prefsFile->writeIdLong( "Anisotropy", anisotropy );
 			result = prefsFile->writeIdLong( "AudioRate", audioRate );
 			char blockName[64];
 			for ( int i = 0; i < 10; i++ )
@@ -472,6 +477,7 @@ int CPrefs::applyPrefs(bool applyRes) {
 	Environment.fixedTimestep = (int)fixedTimestep;
 	Environment.antiAliasSamples = (int)antiAlias;
 	Environment.mipmaps = (int)mipmaps;
+	Environment.anisotropy = (int)anisotropy;
 	Environment.audioRate = (int)audioRate;
 
 	// with a scaled interface the window keeps its size on the 800x600 screens as well

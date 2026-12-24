@@ -618,7 +618,7 @@ void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shap
 					rsManager->getBlock(hardwareVertexData->numShapes);
 			}
 
-			if (shapes <= (hardwareVertexData->shapes + hardwareVertexData->numShapes))
+			if (shapes < (hardwareVertexData->shapes + hardwareVertexData->numShapes))
 			{
 				*shapes = *render_shape;
 				shapes ++;
@@ -637,7 +637,7 @@ void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shap
 					rsManager->getBlock(hardwareVertexData2->numShapes);
 			}
 
-			if (shapes <= (hardwareVertexData2->shapes + hardwareVertexData2->numShapes))
+			if (shapes < (hardwareVertexData2->shapes + hardwareVertexData2->numShapes))
 			{
 				*shapes = *render_shape;
 				shapes ++;
@@ -656,7 +656,7 @@ void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shap
 					rsManager->getBlock(hardwareVertexData3->numShapes);
 			}
 
-			if (shapes <= (hardwareVertexData3->shapes + hardwareVertexData3->numShapes))
+			if (shapes < (hardwareVertexData3->shapes + hardwareVertexData3->numShapes))
 			{
 				*shapes = *render_shape;
 				shapes ++;
@@ -675,7 +675,7 @@ void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shap
 					rsManager->getBlock(hardwareVertexData4->numShapes);
 			}
 
-			if (shapes <= (hardwareVertexData4->shapes + hardwareVertexData4->numShapes))
+			if (shapes < (hardwareVertexData4->shapes + hardwareVertexData4->numShapes))
 			{
 				*shapes = *render_shape;
 				shapes ++;
@@ -694,7 +694,7 @@ void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shap
 					rsManager->getBlock(hardwareVertexData5->numShapes);
 			}
 
-			if (shapes <= (hardwareVertexData5->shapes + hardwareVertexData5->numShapes))
+			if (shapes < (hardwareVertexData5->shapes + hardwareVertexData5->numShapes))
 			{
 				*shapes = *render_shape;
 				shapes ++;
@@ -729,6 +729,7 @@ uint32_t MC_TextureManager::addLightDataStructure(TG_HWLightsData* light_data)
         memcpy(new_lights_data, lightData_, sizeof(TG_HWLightsData)*lightDataStructuresCount);
         delete[] lightData_;
         lightData_ = new_lights_data;
+        lightDataStructuresCapacity += 128;
     }
 
     lightData_[lightDataStructuresCount] = *light_data;
@@ -764,6 +765,9 @@ mat4 gos2my(Stuff::LinearMatrix4D& m)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// length of the light array in shaders/include/lighting.hglsl
+static const uint32_t LIGHTS_PER_BINDING = 32;
+
 class ShapeRenderer {
 
 	mat4* world_;
@@ -954,13 +958,15 @@ void MC_TextureManager::renderLists (void)
     const uint32_t cpu_buf_size = lightDataStructuresCount*sizeof(TG_HWLightsData);
     if(gpu_buf_size < cpu_buf_size) {
         gos_DestroyBuffer(lightDataBuffer_);
-        lightDataBuffer_ = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, cpu_buf_size, 1, lightData_);
-	    gos_BindBufferBase(lightDataBuffer_, LIGHT_DATA_ATTACHMENT_SLOT);
+        // all of the capacity, which is a multiple of what the shaders see at a time (see below)
+        lightDataBuffer_ = gos_CreateBuffer(gosBUFFER_TYPE::UNIFORM, gosBUFFER_USAGE::STATIC_DRAW, sizeof(TG_HWLightsData) * lightDataStructuresCapacity, 1, lightData_);
     }
     else {
         gos_UpdateBuffer(lightDataBuffer_, lightData_, 0, cpu_buf_size);
-	    gos_BindBufferBase(lightDataBuffer_, LIGHT_DATA_ATTACHMENT_SLOT);
     }
+    // the shaders' light array is shorter than the list may be, so bind the part a shape needs
+    static_assert(sizeof(TG_HWLightsData) * LIGHTS_PER_BINDING % 256 == 0, "OpenGL guarantees offsets at multiples of 256 only");
+    uint32_t boundLights = 0xffffffff;
     //
     
     // update scene data uniform buffer
@@ -1030,7 +1036,14 @@ void MC_TextureManager::renderLists (void)
 
 					ShapeRenderer shape_renderer;
 					shape_renderer.setup(&world_mat, &view_mat, &wvp_mat, rs->viewport_);
-					shape_renderer.render(rs->vb_, rs->ib_, rs->vdecl_, texture, rs->light_data_buffer_index_);
+					const uint32_t lights = rs->light_data_buffer_index_ / LIGHTS_PER_BINDING;
+					if (lights != boundLights)
+					{
+						const size_t size = sizeof(TG_HWLightsData) * LIGHTS_PER_BINDING;
+						gos_BindBufferRange(lightDataBuffer_, LIGHT_DATA_ATTACHMENT_SLOT, lights * size, size);
+						boundLights = lights;
+					}
+					shape_renderer.render(rs->vb_, rs->ib_, rs->vdecl_, texture, rs->light_data_buffer_index_ % LIGHTS_PER_BINDING);
 				}
 
 			}
