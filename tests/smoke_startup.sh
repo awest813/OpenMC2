@@ -4,17 +4,20 @@
 # the OpenGL context and compiles all shaders, then exits. This catches context creation and
 # shader compilation problems without needing the game data.
 #
-# usage: tests/smoke_startup.sh <path to mc2 executable> <path to the mc2res library>
+# usage: tests/smoke_startup.sh <path to mc2 executable> [<path to the mc2res library>]
+# Without the library the executable has to come with it and with the shaders (a package).
 set -u
 
-if [ $# -lt 2 ]; then echo "usage: $0 <mc2 executable> <mc2res library>"; exit 2; fi
+if [ $# -lt 1 ]; then echo "usage: $0 <mc2 executable> [<mc2res library>]"; exit 2; fi
 MC2=$(realpath "$1")
 SRC_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUN_DIR=$(mktemp -d)
 trap 'rm -rf "$RUN_DIR"' EXIT
 
-cp -r "$SRC_DIR/shaders" "$RUN_DIR/"
-cp "$2" "$RUN_DIR/"
+if [ $# -ge 2 ]; then
+    cp -r "$SRC_DIR/shaders" "$RUN_DIR/"
+    cp "$2" "$RUN_DIR/"
+fi
 # stands in for the minprefs.cfg shipped with the data; the game copies it to the user's options.cfg
 printf '[MechCommander2]\nl DigitalMasterVolume = 200\n' > "$RUN_DIR/minprefs.cfg"
 

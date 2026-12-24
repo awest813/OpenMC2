@@ -64,6 +64,27 @@ sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` bloc
 * All third party libraries use their own licenses
 
 
+Ready to run packages
+=====================
+
+Every run of the CI workflow (the "Actions" tab on GitHub, sign in to download) makes these packages.
+They have the program without the game data:
+
+* `openmc2-windows-x64`: extract it, and put the contents of the folder in it into the folder with the game data. Start `mc2.exe`
+* `openmc2-linux-x64-appimage`, `openmc2-linux-arm64-appimage`: extract it, put the AppImage into the folder with the
+  game data, make it executable (`chmod +x`) and start it. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36)
+
+The program looks for the game data in the current directory, then next to the AppImage or `mc2.exe`. The environment
+variable `MC2_DATA_DIR` names another folder. `mc2 --version` shows what was found where.
+How to make the game data is described under "Building data" in the build manuals below; the tools for it are in the
+`mc2-windows-x64-msvc` and `mc2-linux-*` downloads.
+
+The first start only checks the graphics card and ends, start the game again after it.
+
+To make the packages yourself: `packaging/make_appimage.sh build/relwithdebinfo` on Linux,
+`cpack --config build/windows-msvc/CPackConfig.cmake -C RelWithDebInfo` on Windows.
+
+
 Building on Windows
 ===================
 

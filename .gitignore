@@ -79,3 +79,6 @@ compile_commands.json
 
 # unit test fixtures (the "data" pattern above is for game data)
 !tests/data/
+
+# not generated
+!packaging/*.cmake

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OpenMC2
+Comment=Open source engine for MechCommander 2
+Exec=mc2
+Icon=openmc2
+Categories=Game;StrategyGame;
+Terminal=false

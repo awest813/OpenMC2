@@ -226,6 +226,20 @@ add_executable(mc2 ${SOURCES} ${MAIN_SRC})
 target_link_libraries(mc2 mclib gosfx mlr stuff gui gameos gameos_main windows ZLIB::ZLIB ${SDL2_LIBRARIES} GLEW::GLEW SDL2_mixer::SDL2_mixer ${ADDITIONAL_LIBS} OpenGL::GL)
 
 add_subdirectory("./res" "./out/res")
+
+# shown by "mc2 --version" and part of the package names
+set(MC2_VERSION "" CACHE STRING "Version, the commit if empty")
+set(MC2_VERSION_USED "${MC2_VERSION}")
+if(NOT MC2_VERSION_USED)
+    execute_process(COMMAND git describe --tags --always WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE MC2_VERSION_USED OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
+if(NOT MC2_VERSION_USED)
+    set(MC2_VERSION_USED "unknown")
+endif()
+set_property(SOURCE code/mechcmd2.cpp APPEND PROPERTY COMPILE_DEFINITIONS MC2_VERSION="${MC2_VERSION_USED}")
+
+include(packaging/packaging.cmake)
 add_subdirectory("./data_tools" "./out/data_tools")
 add_subdirectory("./text_tool" "./out/text_tool")
 add_subdirectory("./Viewer" "./out/Viewer")

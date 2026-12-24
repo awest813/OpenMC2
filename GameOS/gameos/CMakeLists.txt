@@ -19,6 +19,7 @@ set(SOURCES ${SOURCES}
     utils/texture_lock.cpp
     utils/mipmap.cpp
     utils/heap_blocks.cpp
+    utils/program_files.cpp
     utils/gl_render_constants.cpp
     utils/Image.cpp
     utils/logging.cpp

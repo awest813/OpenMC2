@@ -74,6 +74,7 @@ The plan below fixes these in that order, so that the project always stays shipp
 | Text entry | ✅ Characters come from the keyboard layout (`SDL_TEXTINPUT`): other layouts, Caps Lock, AltGr, the numeric keypad. ASCII only, as the game's strings are 8 bit; no IME. The US table remains as fallback, with Shift+6 and the missing keys fixed |
 | 48 kHz output · streaming · gamepad · key rebinding | ⏳ Not started |
 | **Phase 5** | |
+| Packages | ✅ CI makes an AppImage (x64, arm64) and a Windows zip with all libraries, and starts both. The program finds its shaders and resource library next to itself and the game data in the current directory, next to the package or in `MC2_DATA_DIR` |
 | Writable files in the user directory · case-insensitive paths | ✅ `options.cfg`/`orgprefs.cfg` moved next to the save games in the user data directory (copied from the install directory on first start); smoke test checks nothing is written to the install directory. `File::open`/`create` find paths whose case differs on disk (`resolvePathCase`), which also fixes saves/settings for home directories with capitals and player-named saves with capitals. User directory created 0755 (was missing `o+x`, `.registry` dir missing `u+x`). Kept the existing `~/.mechcommander2` location rather than `SDL_GetPrefPath`, so existing saves stay where they are |
 | **Phase 6** | |
 | `findByPartId` | ⏳ Still linear. It returns the *first existing* object with an id, and ids/existence change during a mission, so an index has to prove it returns the same object; profile with game data first |
@@ -97,7 +98,7 @@ measured with a real mission, so they should not be done without the game data (
 | Streamed music (Phase 4) | Not started |
 | `findByPartId` index, sensors, collision (Phase 6) | See above |
 | Networking | Not implemented, needs a decision (Phase 7) |
-| Gamepad, key rebinding file, packaging (AppImage, Windows zip), clang-tidy, SDL3 | Independent of accuracy, just not started |
+| Gamepad, key rebinding file, publishing the packages as releases, clang-tidy, SDL3 | Independent of accuracy, just not started |
 
 ---
 

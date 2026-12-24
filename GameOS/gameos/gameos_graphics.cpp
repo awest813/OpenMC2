@@ -16,6 +16,7 @@
 
 #include "utils/shader_builder.h"
 #include "utils/gl_utils.h"
+#include "utils/program_files.h"
 #include "utils/texture_lock.h"
 #include "utils/Image.h"
 #include "utils/vec.h"
@@ -222,15 +223,14 @@ class gosRenderMaterial {
         static gosRenderMaterial* load(const char* shader, const gosMaterialVariation& mvar) {
             gosASSERT(shader);
             gosRenderMaterial* pmat = new gosRenderMaterial();
-            char vs[256];
-            char ps[256];
-            StringFormat(vs, 255, "shaders/%s.vert", shader);
-            StringFormat(ps, 255, "shaders/%s.frag", shader);
+            const std::string path = program_files::find("shaders") + "/" + shader;
+            const std::string vs = path + ".vert";
+            const std::string ps = path + ".frag";
 
             std::string sh_name = shader;
             sh_name.append(mvar.getUniqueSuffix());
 
-            pmat->program_ = glsl_program::makeProgram(sh_name.c_str(), vs, ps, mvar.getDefinesString());
+            pmat->program_ = glsl_program::makeProgram(sh_name.c_str(), vs.c_str(), ps.c_str(), mvar.getDefinesString());
             if(!pmat->program_) {
                 SPEW(("SHADERS", "Failed to create %s material\n", shader));
                 delete pmat;

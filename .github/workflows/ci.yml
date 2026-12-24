@@ -65,6 +65,52 @@ jobs:
           path: dist/
           retention-days: 14
 
+  appimage:
+    name: AppImage ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest system available: the AppImage needs its glibc or a newer one
+        include:
+          - { runner: ubuntu-22.04,     arch: x64 }
+          - { runner: ubuntu-22.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev libglew-dev zlib1g-dev \
+            xvfb xauth libgl1-mesa-dri desktop-file-utils
+
+      - name: Build
+        run: |
+          cmake --preset relwithdebinfo -DMC2_BUILD_TESTS=OFF
+          cmake --build --preset relwithdebinfo
+
+      - name: Make the AppImage
+        run: packaging/make_appimage.sh build/relwithdebinfo dist
+
+      # with the libraries it was built with removed, so that it has to use its own
+      - name: Test the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          sudo apt-get remove -y libsdl2-2.0-0 libsdl2-mixer-2.0-0 libglew2.2
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE"/dist/*.AppImage --version
+          cd "$GITHUB_WORKSPACE"
+          tests/smoke_startup.sh dist/*.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmc2-linux-${{ matrix.arch }}-appimage
+          path: dist/
+          if-no-files-found: error
+          retention-days: 90
+
   sanitizers:
     name: Linux x64 ASan+UBSan tests
     runs-on: ubuntu-24.04
@@ -133,3 +179,29 @@ jobs:
           name: mc2-windows-x64-msvc
           path: dist/
           retention-days: 14
+
+      - name: Make the package
+        shell: pwsh
+        run: |
+          cpack --config build/windows-msvc/CPackConfig.cmake -C RelWithDebInfo -B build/package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive (Get-Item build/package/*.zip) -DestinationPath package
+          Get-ChildItem -Recurse -File package | Resolve-Path -Relative
+
+      # only Windows itself in the PATH, so that every other library has to come from the package
+      - name: Test the package
+        shell: pwsh
+        run: |
+          $mc2 = (Get-Item package/*/mc2.exe).FullName
+          $env:PATH = "$env:SystemRoot\System32"
+          Set-Location $env:RUNNER_TEMP
+          & $mc2 --version
+          if ($LASTEXITCODE) { throw "mc2 --version failed: $LASTEXITCODE" }
+
+      # the download is a zip file of its own, so not the zip file but what is in it
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmc2-windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 90

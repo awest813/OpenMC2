@@ -28,6 +28,8 @@
 #include"gamesound.h"
 #endif
 
+#include"utils/program_files.h"
+
 #ifndef SOUNDS_H
 #include"sounds.h"
 #endif
@@ -822,6 +824,32 @@ bool FirstRunEula(void)
 Stuff::MemoryStream *effectStream = NULL;
 extern MidLevelRenderer::MLRClipper * theClipper;
 
+#ifdef PLATFORM_WINDOWS
+	#define RESOURCE_LIBRARY (sizeof(void*)==8 ? "mc2res_64.dll" : "mc2res_32.dll")
+#else
+	#define RESOURCE_LIBRARY (sizeof(void*)==8 ? "libmc2res_64.so" : "libmc2res_32.so")
+#endif
+#ifndef MC2_VERSION
+	#define MC2_VERSION "unknown version"
+#endif
+
+// mc2 --version: also tells whether the installation is complete
+static int printVersion()
+{
+	printf("OpenMC2 %s\n", MC2_VERSION);
+	const std::string library = program_files::find(RESOURCE_LIBRARY);
+	const bool resourcesFound = gos_OpenResourceDLL(library.c_str(), NULL, 0) != NULL;
+	printf("resources: %s%s\n", library.c_str(), resourcesFound ? "" : " (NOT FOUND)");
+	const std::string shaders = program_files::find("shaders");
+	const bool shadersFound = fileExists((shaders + "/gos_vertex.vert").c_str()) == 1;
+	printf("shaders: %s%s\n", shaders.c_str(), shadersFound ? "" : " (NOT FOUND)");
+	char currentPath[1024] = {0};
+	if (program_files::enter_data_dir())
+		gos_GetCurrentPath(currentPath, 1023);
+	printf("game data: %s\n", currentPath[0] ? currentPath : "not found");
+	return resourcesFound && shadersFound ? 0 : 1;
+}
+
 bool gameStarted = false;
 void __stdcall InitializeGameEngine()
 {
@@ -829,15 +857,7 @@ void __stdcall InitializeGameEngine()
 	//__asm push esi;
 
 	// gotta have this no matter what
-#ifdef PLATFORM_WINDOWS
-	#ifdef _WIN64
-		gosResourceHandle = gos_OpenResourceDLL("mc2res_64.dll", NULL, 0);
-	#else
-		gosResourceHandle = gos_OpenResourceDLL("mc2res_32.dll", NULL, 0);
-	#endif
-#else
-	gosResourceHandle = gos_OpenResourceDLL(sizeof(void*)==8 ? "./libmc2res_64.so" : "./libmc2res_32.so", NULL, 0);
-#endif
+	gosResourceHandle = gos_OpenResourceDLL(program_files::find(RESOURCE_LIBRARY).c_str(), NULL, 0);
 
 	if(!gosResourceHandle) {
         fprintf(stderr, "Error loading ResourseDLL (mc2res)\n");
@@ -2673,6 +2693,21 @@ bool notFirstTime = false;
 //
 void __stdcall GetGameOSEnvironment(const char* CommandLine )
 {
+	if (strstr(CommandLine, " --version"))
+		exit(printVersion());
+
+	// before anything reads a file
+	if (!program_files::enter_data_dir())
+	{
+		std::string text = "The files of the original game were not found. This program needs system.cfg, the *.fst "
+			"files and the data and assets folders. Put it into the folder which has them, or set MC2_DATA_DIR to "
+			"that folder.\n\nLooked in:\n";
+		for (const std::string& dir : program_files::data_dir_candidates())
+			text += (dir.empty() ? std::string("the current folder") : dir) + "\n";
+		program_files::show_error("MechCommander 2", text.c_str());
+		exit(1);
+	}
+
 	ParseCommandLine(CommandLine);
 	initUserPrefsPaths();
 
