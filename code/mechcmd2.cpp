@@ -2208,6 +2208,10 @@ void __stdcall DoGameLogic()
 
 		}
 	
+		// Screens outside of a mission count on every update being drawn (e.g. before they block to load)
+		Environment.canSkipDrawing = mission && mission->isActive() && (!logistics || !logistics->isActive())
+			&& (!optionsScreenWrapper || optionsScreenWrapper->isDone());
+
 		DEBUGWINS_update();
 	
 		//---------------------------------------------------
@@ -2738,6 +2742,13 @@ void __stdcall GetGameOSEnvironment(const char* CommandLine )
 	Environment.stretchToWindow			= false;	// overridden by options.cfg (CPrefs::applyPrefs)
 	Environment.swapInterval			= 1;
 	Environment.maxFrameRate			= 0;
+	Environment.windowWidth				= 0;
+	Environment.windowHeight			= 0;
+	Environment.fixedTimestep			= 0;
+	Environment.canSkipDrawing			= false;
+	Environment.antiAliasSamples		= 0;
+	Environment.mipmaps					= 0;
+	Environment.audioRate				= 48000;
 
 #ifndef LINUX_BUILD
 	HKEY hKey;

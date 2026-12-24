@@ -11,6 +11,7 @@
 #include "utils/gl_utils.h"
 #include "utils/timing.h"
 #include "utils/viewport.h"
+#include "utils/fixed_step.h"
 #include <limits.h>
 
 #include <signal.h>
@@ -173,6 +174,32 @@ static void draw_screen( void )
 
 extern float frameRate;
 
+// waits until timing::gettickcount() has advanced by sec since start: sleeps most of the time, spins the last bit
+static void wait_since(uint64_t start, double sec)
+{
+    for(;;) {
+        const double remaining = sec - timing::ticks2sec(timing::gettickcount() - start);
+        if(remaining <= 0.0)
+            break;
+        if(remaining > 0.002)
+            SDL_Delay((Uint32)((remaining - 0.001) * 1000.0));
+    }
+}
+
+static void update_game(void)
+{
+    process_events();
+
+    if(gos_RenderGetEnableDebugDrawCalls()) {
+        gos_RenderUpdateDebugInput();
+    } else {
+        Environment.DoGameLogic();
+    }
+
+    // applies a new screen mode
+    gos_RendererHandleEvents();
+}
+
 
 #ifndef DISABLE_GAMEOS_MAIN
 int main(int argc, char** argv)
@@ -209,22 +236,42 @@ int main(int argc, char** argv)
     graphics::RenderContextHandle ctx = gos_GetRenderContext();
     int applied_swap_interval = INT_MIN;
 
+    FixedStep fixed_step;
+    int fixed_rate = 0;
+    const uint64_t loop_start_tick = timing::gettickcount();
+
     while( !g_exit ) {
 
 		uint64_t start_tick = timing::gettickcount();
 
-        process_events();
+        if(Environment.fixedTimestep > 0) {
+            // Every logic step has the same length, whatever the frame rate. A frame is drawn after one
+            // or, when drawing can't keep up, several steps, never more often than the logic runs
+            const double step = 1.0 / Environment.fixedTimestep;
+            double now = timing::ticks2sec(start_tick - loop_start_tick);
+            if(fixed_rate != Environment.fixedTimestep) {
+                fixed_rate = Environment.fixedTimestep;
+                fixed_step.reset(now);
+            }
+            wait_since(start_tick, fixed_step.time_to_wait(now));
+            now = timing::ticks2sec(timing::gettickcount() - loop_start_tick);
 
-        if(gos_RenderGetEnableDebugDrawCalls()) {
-            gos_RenderUpdateDebugInput();
+            const int steps = fixed_step.take(now, step, Environment.canSkipDrawing);
+            for(int i = 0; i < steps && !g_exit; ++i) {
+                // the step may have ended the mission or opened a screen that needs every step drawn
+                if(i > 0 && (!Environment.canSkipDrawing || gosExitGameOS()))
+                    break;
+                frameRate = (float)Environment.fixedTimestep;
+                update_game();
+            }
         } else {
-            Environment.DoGameLogic();
+            fixed_rate = 0;
+            update_game();
         }
 
         win = gos_GetWindow();
         ctx = gos_GetRenderContext();
 
-		gos_RendererHandleEvents();
         gos_UpdateAudio();
 
         graphics::make_current_context(ctx);
@@ -237,17 +284,9 @@ int main(int argc, char** argv)
 
         g_exit |= gosExitGameOS();
 
-        // optional frame rate cap: sleep most of the remaining frame time, spin the last bit
-        if(Environment.maxFrameRate > 0) {
-            const double frame_sec = 1.0 / Environment.maxFrameRate;
-            for(;;) {
-                const double remaining = frame_sec - timing::ticks2sec(timing::gettickcount() - start_tick);
-                if(remaining <= 0.0)
-                    break;
-                if(remaining > 0.002)
-                    SDL_Delay((Uint32)((remaining - 0.001) * 1000.0));
-            }
-        }
+        // optional frame rate cap
+        if(Environment.maxFrameRate > 0)
+            wait_since(start_tick, 1.0 / Environment.maxFrameRate);
 
 		uint64_t end_tick = timing::gettickcount();
 		double dt_sec = timing::ticks2sec(end_tick - start_tick);

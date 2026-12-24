@@ -32,6 +32,7 @@ controlGui.cpp			: Implementation of the controlGui component.
 #include"infowindow.h"
 
 #include"txmmgr.h"
+#include"utils/ui_layout.h"
 
 #include "../resource.h"
 #include"malloc.h"
@@ -2640,6 +2641,7 @@ void ControlGui::swapResolutions( int resolutionX, int resolutionY )
 
     int y_correction = 0;
     int x_correction = 0;
+    int layoutWidth = resolutionX;
 
 	if ( resolutionX == 1920) {
 		strcpy( fileName, "buttonlayout1920.fit" );
@@ -2654,7 +2656,11 @@ void ControlGui::swapResolutions( int resolutionX, int resolutionY )
     } else if ( resolutionX == 640 ) {
 		strcpy( fileName, "buttonlayout640.fit" );
     } else {
-		strcpy( fileName, "buttonlayout1920.fit" );
+		// no layout for this width: the widest one that fits, centered
+		const int widths[] = { 640, 800, 1024, 1280, 1600, 1920 };
+		layoutWidth = widths[ui_layout::widest_fitting( resolutionX, widths, sizeof(widths)/sizeof(widths[0]) )];
+		x_correction = (resolutionX - layoutWidth) / 2;
+		S_snprintf( fileName, sizeof(fileName), "buttonlayout%d.fit", layoutWidth );
     }
 	
 	strcat( path, fileName );
@@ -2683,22 +2689,10 @@ void ControlGui::swapResolutions( int resolutionX, int resolutionY )
 		hiResOffsetX = hiResOffsetY = 0;
 	}
 
-	if ( resolutionX == 1920) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 1600) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 1280) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 1024) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 800 ) {
-        y_correction = resolutionY - (600 + hiResOffsetY);
-    } else if ( resolutionX == 640 ) {
-        y_correction = resolutionY - (480 + hiResOffsetY);
-    } else {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    }
-	
+	// the interface sticks to the bottom of the screen, whatever its height
+	const int layoutHeight = layoutWidth == 640 ? 480 : layoutWidth == 800 ? 600 : 768;
+	y_correction = resolutionY - (layoutHeight + hiResOffsetY);
+
     // add corrections
 	hiResOffsetY += y_correction;
 	hiResOffsetX += x_correction;

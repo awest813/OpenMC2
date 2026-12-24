@@ -86,6 +86,8 @@ static int ogl_check_val(T input, T reference, const char* message)
 }
 
 Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata);
+// Builds all smaller levels of a texture from the 4 channel pixels of the first one (GL_RGBA or GL_BGRA)
+void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool opaque);
 Texture createDynamicTexture(int w, int h, TexFormat fmt);
 Texture create3DTextureF(int w, int h, int depth);
 

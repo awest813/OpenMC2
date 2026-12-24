@@ -692,11 +692,7 @@ void * UserHeap::Malloc (size_t memSize)
 	void * result = NULL;
 	if (gosHeap)
 	{
-		gos_PushCurrentHeap( gosHeap );
-		result = gos_Malloc(memSize);
-		gos_PopCurrentHeap();
-
-		return result;
+		return gos_MallocOnHeap(memSize, gosHeap);
 	}
 #ifndef USE_GOS_HEAP
 
@@ -1161,9 +1157,10 @@ long UserHeap::Free (void *memBlock)
 {
 	if (gosHeap)
 	{
-		gos_PushCurrentHeap( gosHeap );
-		gos_Free(memBlock);
-		gos_PopCurrentHeap();
+		// Pointers which are not on this heap are ignored, as the original did (it checked the heap's
+		// address range). They are left over from a heap that was destroyed with all its blocks
+		if (!gos_FreeOnHeap(memBlock, gosHeap))
+			SPEW(("HEAP", "Tried to free a block which is not on the heap"));
 
 		return 0;
 	}
@@ -1464,8 +1461,9 @@ Dealloc_Done:
 //---------------------------------------------------------------------------
 void * UserHeap::calloc (size_t memSize)
 {
-	void * result = malloc(memSize);
-	memset(result,0,memSize);
+	void * result = Malloc(memSize);
+	if (result)
+		memset(result,0,memSize);
 
 	return result;
 }

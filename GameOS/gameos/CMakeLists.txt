@@ -17,6 +17,8 @@ set(SOURCES ${SOURCES}
     utils/camera.cpp
     utils/gl_utils.cpp
     utils/texture_lock.cpp
+    utils/mipmap.cpp
+    utils/heap_blocks.cpp
     utils/gl_render_constants.cpp
     utils/Image.cpp
     utils/logging.cpp

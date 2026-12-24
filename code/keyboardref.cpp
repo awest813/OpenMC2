@@ -11,6 +11,7 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include "../resource.h"
 #include"missiongui.h"
 #include"utilities.h"
+#include"utils/ui_layout.h"
 
 #define CTRL	0x10000000
 #define SHIFT	0x01000000
@@ -40,28 +41,11 @@ int KeyboardRef::init()
     //sebi:
     const int resolutions[] = {     640,    1024,       1280,       1600,       1920};
     const char* const str_resolutions[] = { "_640", "_1024",    "_1280",    "_1600",    "_1920"};
-    bool b_search_for_best_resolution = true;
-    int suitable_res = 0;
-
-    for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-        if(Environment.screenWidth == resolutions[i]) {
-            suitable_res = i;
-            b_search_for_best_resolution = false;
-            break;
-        }
-    }
-
-    if(b_search_for_best_resolution) {
-        int min_pos_dist = 10000;
-        SPEW(("GRAPHICS", "Not native resolution, selecting closest matching resolution for loading screens"));
-        for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
-            int dst = resolutions[i] - Environment.screenWidth;
-            if(dst >=0 && dst < min_pos_dist) {
-                min_pos_dist = dst;
-                suitable_res = i;
-            }
-        }
-    }
+    const int num_resolutions = sizeof(resolutions)/sizeof(resolutions[0]);
+    // the widest one that fits; 800 has none of its own, it uses the one for 1024
+    const int suitable_res = Environment.screenWidth < 1024 ?
+        ui_layout::narrowest_covering( Environment.screenWidth, resolutions, num_resolutions ) :
+        ui_layout::widest_fitting( Environment.screenWidth, resolutions, num_resolutions );
     const char* Appendix = str_resolutions[suitable_res];
     //
 

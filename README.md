@@ -46,6 +46,16 @@ sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` bloc
 * `b StretchToFit = TRUE` stretches the picture to fill the window instead
 * `l VSync = 0` turns vsync off (`1` on, the default; `-1` adaptive)
 * `l MaxFrameRate = 144` caps the frame rate (`0`, the default, means no cap)
+* `l ResolutionX` / `l ResolutionY` can be any size from 640x480 up, e.g. 2560 and 1440
+* `l UIScale = 150` makes the interface bigger, in percent of its normal size (`100`, the default, is one game pixel
+  per screen pixel; `0` picks a size which fits the screen). The 3D view is still drawn with all pixels of the screen
+* `l FixedTimestep = 30` runs the game logic in steps of a constant length, this many (10 to 240) per second.
+  Frames are not drawn more often than that. `0`, the default, is the original's behaviour: one step per frame
+* `l AntiAlias = 4` smooths edges with this many samples per pixel (`0`, the default, is off)
+* `l Mipmaps = 1` smooths distant textures, except those the original excluded. `2` includes them, `0`, the default, is off
+* `l AudioRate = 48000` is the output sample rate, `22050` is what the original used
+
+`AntiAlias`, `Mipmaps` and `AudioRate` take effect when the game is started again.
 
 ### Licensing
 * Original game was released under Shared Source Limited Permission License (please refer to EULA.txt)

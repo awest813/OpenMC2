@@ -35,6 +35,14 @@ struct RenderContext {
 static void PrintRenderer(SDL_RendererInfo * info);
 
 
+static int wanted_samples = 0;
+
+//==============================================================================
+void set_multisampling(int samples)
+{
+    wanted_samples = samples > 1 ? samples : 0;
+}
+
 //==============================================================================
 void set_verbose(bool is_verbose)
 {
@@ -101,10 +109,10 @@ RenderWindow* create_window(
 
     SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
 
-    // 4x multisampling :P
-    // disable, and add as setting later.
-    //SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    //SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+    // off by default (options.cfg: AntiAlias)
+    int samples = wanted_samples;
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
 
 
     // select core profile if needed
@@ -233,11 +241,22 @@ RenderWindow* create_window(
     // the image is fitted into whatever drawable size results.
 
     {
-        window = SDL_CreateWindow(pwinname ? pwinname : "--", 
-            SDL_WINDOWPOS_CENTERED_DISPLAY(display_index), 
-            SDL_WINDOWPOS_CENTERED_DISPLAY(display_index), 
-            preferred_mode.w, preferred_mode.h, 
-            SDL_WINDOW_OPENGL|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE);
+        for (;;) {
+            window = SDL_CreateWindow(pwinname ? pwinname : "--", 
+                SDL_WINDOWPOS_CENTERED_DISPLAY(display_index), 
+                SDL_WINDOWPOS_CENTERED_DISPLAY(display_index), 
+                preferred_mode.w, preferred_mode.h, 
+                SDL_WINDOW_OPENGL|SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE);
+
+            // the driver may not have as many samples: take what it has
+            if (window || !samples)
+                break;
+            const int fewer = samples > 2 ? samples / 2 : 0;
+            log_info("No window with %d samples per pixel (%s), trying %d\n", samples, SDL_GetError(), fewer);
+            samples = fewer;
+            SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0);
+            SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+        }
 
         if (!window) {
             fprintf(stderr, "Couldn't create window: %s\n", SDL_GetError());
@@ -339,7 +358,6 @@ RenderContextHandle init_render_context(RenderWindowHandle render_window)
         //    printf("Failed to get SDL_GL_DEPTH_SIZE: %s\n", SDL_GetError());
         //}
 
-		/*
         status = SDL_GL_GetAttribute(SDL_GL_MULTISAMPLEBUFFERS, &value);
         if (!status) {
             printf("SDL_GL_MULTISAMPLEBUFFERS: %d\n", value);
@@ -355,7 +373,6 @@ RenderContextHandle init_render_context(RenderWindowHandle render_window)
             printf("Failed to get SDL_GL_MULTISAMPLESAMPLES: %s\n",
                     SDL_GetError());
         }
-		*/
         status = SDL_GL_GetAttribute(SDL_GL_ACCELERATED_VISUAL, &value);
         if (!status) {
             printf("SDL_GL_ACCELERATED_VISUAL: %d\n", value);

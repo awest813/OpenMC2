@@ -186,3 +186,58 @@ TEST_CASE("Audio: sounds on the right of the screen pan right at every camera ro
         CHECK(std::abs(stereoPan(offset, rot, 200.0f)) < 1e-4f);
     }
 }
+
+namespace {
+
+struct Recording { int first = -1, last = -1, frames = 0, crossings = 0; int prev = 0; };
+
+void SDLCALL record_mix(void* udata, Uint8* stream, int len)
+{
+    Recording* r = (Recording*)udata;
+    const int16_t* s = (const int16_t*)stream;
+    for (int i = 0; i + 1 < len / 2; i += 2, ++r->frames) {
+        if (std::abs((int)s[i]) > 100) {
+            if (r->first < 0)
+                r->first = r->frames;
+            r->last = r->frames;
+        }
+        if ((s[i] > 0) != (r->prev > 0))
+            ++r->crossings;
+        r->prev = s[i];
+    }
+}
+
+} // namespace
+
+TEST_CASE("Audio: sounds keep their length and pitch at every output rate")
+{
+    // the beep: 0.1 s at 440 Hz, recorded at 22050 Hz
+    for (int rate : { 0, 22050, 44100, 48000, 96000 }) {
+        CAPTURE(rate);
+        Environment.audioRate = rate;
+        AudioFixture audio;
+        REQUIRE(audio.ok);
+        int opened = 0, channels = 0;
+        Uint16 format = 0;
+        Mix_QuerySpec(&opened, &format, &channels);
+        CHECK(opened == (rate ? rate : 48000));
+
+        HGOSAUDIO res = NULL;
+        gosAudio_CreateResource(&res, gosAudio_StreamedFile, "beep.wav");
+        REQUIRE(res != NULL);
+        gosAudio_AssignResourceToChannel(0, res);
+        gosAudio_SetChannelSlider(0, gosAudio_Volume, 1.0f);
+        Recording r;
+        Mix_SetPostMix(record_mix, &r);
+        gosAudio_SetChannelPlayMode(0, gosAudio_PlayOnce);
+        SDL_Delay(400);
+        Mix_SetPostMix(NULL, NULL);
+
+        REQUIRE(r.first >= 0);
+        CHECK((double)(r.last - r.first) / opened == doctest::Approx(0.1).epsilon(0.03));
+        CHECK(r.crossings >= 86);
+        CHECK(r.crossings <= 91);
+        gosAudio_DestroyResource(&res);
+    }
+    Environment.audioRate = 0;
+}

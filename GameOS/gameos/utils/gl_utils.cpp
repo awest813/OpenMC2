@@ -10,6 +10,7 @@
 #include "utils/camera.h"
 #include "utils/gl_render_constants.h"
 #include "utils/Image.h"
+#include "utils/mipmap.h"
 #include <cstdlib>
 
 bool gl_debug_enabled()
@@ -204,6 +205,24 @@ Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata)
 	return t;
 }
 
+void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool opaque)
+{
+	const int levels = mipmap::num_levels(t.w, t.h);
+	glBindTexture(GL_TEXTURE_2D, t.id);
+
+	std::vector<uint8_t> level;
+	int w = t.w, h = t.h;
+	for (int i = 1; i < levels; ++i) {
+		level = mipmap::downsample(i == 1 ? pixels : level.data(), w, h, opaque);
+		w = w > 1 ? w / 2 : 1;
+		h = h > 1 ? h / 2 : 1;
+		glTexImage2D(GL_TEXTURE_2D, i, textureInternalFormats[t.fmt_], w, h, 0, format, GL_UNSIGNED_BYTE, level.data());
+	}
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+	CHECK_GL_ERROR
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 Texture createDynamicTexture(int w, int h, TexFormat fmt)
 {
 	GLuint texID;
@@ -304,7 +323,9 @@ void setSamplerParams(TexType tt, TexAddressMode address_mode, TexFilterMode fil
 	glTexParameteri(tex_type, GL_TEXTURE_WRAP_T, tam);
 	glTexParameteri(tex_type, GL_TEXTURE_WRAP_R, tam);
 
-	glTexParameteri(tex_type, GL_TEXTURE_MAG_FILTER, tfm);
+	// mipmaps are for minification only
+	const bool nearest = filter == TFM_NEAREST || filter == TFM_NEAREST_MIPMAP_NEAREST || filter == TFM_NEAREST_MIPMAP_LINEAR;
+	glTexParameteri(tex_type, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
 	glTexParameteri(tex_type, GL_TEXTURE_MIN_FILTER, tfm);
 
 }

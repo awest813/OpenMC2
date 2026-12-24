@@ -74,6 +74,14 @@ public:
 	bool	stretchToFit;	// stretch the game's screen to the window instead of keeping its aspect ratio
 	long	vsync;			// 0 = off, 1 = on, -1 = adaptive
 	long	maxFrameRate;	// frame rate cap, 0 = none
+	long	uiScale;		// size of the interface in percent, 100 = one game pixel per screen pixel, 0 = automatic
+	long	fixedTimestep;	// game logic steps per second, 0 = one step per frame
+	long	antiAlias;		// samples per pixel, 0 = off (needs a restart)
+	long	mipmaps;		// 0 = off, 1 = where the original allows them, 2 = all textures (needs a restart)
+	long	audioRate;		// output sample rate in Hz (needs a restart)
+
+	// the resolution missions run at, which is resolutionX x resolutionY unless uiScale enlarges the interface
+	void	getGameResolution( int* width, int* height ) const;
 
 #if 0
 	long FilterState;

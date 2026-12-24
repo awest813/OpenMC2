@@ -244,6 +244,13 @@ typedef struct
 	bool	stretchToWindow;		// false: keep the aspect ratio (black bars), true: stretch to fill the window
 	int		swapInterval;			// vsync: 0 = off, 1 = on, -1 = adaptive (falls back to on)
 	int		maxFrameRate;			// frame rate cap in frames per second, 0 = no cap
+	int		windowWidth;			// window size when it is not the screen mode's size (the picture is scaled), 0 = same
+	int		windowHeight;
+	int		fixedTimestep;			// game logic steps per second, 0 = one step per frame, as long as the frame took
+	bool	canSkipDrawing;			// set by the application: several fixed steps may run without drawing in between
+	int		antiAliasSamples;		// samples per pixel, 0 = off; used when the window is created
+	int		mipmaps;				// 0 = off, 1 = textures without gosHint_DisableMipmap, 2 = all; used when a texture is created
+	int		audioRate;				// output sample rate in Hz, 0 = default (48000); used when audio is started
 
 	int		bitDepth;				// 16 or 32
 	int		FullScreenDevice;		// 0=Primary, 1=2nd video card (ie: 3Dfx) etc...
@@ -1140,6 +1147,11 @@ extern HGOSHEAP ParentClientHeap;
 //
 void* __stdcall gos_Malloc( size_t bytes, HGOSHEAP Heap = 0 );
 void __stdcall gos_Free( void* ptr );
+// Blocks that gos_DestroyMemoryHeap frees if they are still on the heap (used by the game's UserHeap)
+void* __stdcall gos_MallocOnHeap( size_t bytes, HGOSHEAP Heap );
+// Returns false, and does nothing, if the block is not on this heap (e.g. because its heap is gone)
+bool __stdcall gos_FreeOnHeap( void* ptr, HGOSHEAP Heap );
+size_t __stdcall gos_GetHeapBlockCount( HGOSHEAP Heap );
 
 //
 // Not filling in the heap parameter on new's tells the Memory Manager to allocate memory in
@@ -2655,6 +2667,9 @@ void gos_DestroyWindow();
 HGOSWINDOW gos_CreateWindow(int w, int h, int bpp, int display);
 HGOSWINDOW gos_GetWindow();
 bool gos_CreateRenderer(HGOSWINDOW win, int w, int h);
+// Consecutive draw calls with the same render states are sent to OpenGL together (on by default, MC2_NO_BATCHING=1 turns it off)
+void gos_RendererSetBatching(bool enabled);
+void gos_RendererGetDrawCallStats(uint32_t* draw_calls, uint32_t* batches);
 void gos_DestroyRenderer();
 
 HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int element_size, uint32_t count, void* pdata);

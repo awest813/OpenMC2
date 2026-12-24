@@ -184,7 +184,8 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
         format_ = b_fmt_signed ? AUDIO_S8 : AUDIO_U8;
     }
     channels_ = b_stereo ? 2 : 1;
-    chunksize_ = 1024;
+    // the same delay at any rate (about 45 ms), and a power of two
+    chunksize_ = frequency_ >= 88200 ? 4096 : frequency_ >= 44100 ? 2048 : 1024;
 
     memset(&channel_info_, 0, sizeof(channel_info_));
     for(int i=0;i<NUM_CHANNELS;++i) {
@@ -223,7 +224,7 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
 		audio_spec.freq = frequency_;
 		audio_spec.format = format_;
 		audio_spec.channels = channels_;
-		audio_spec.samples = 4096;
+		audio_spec.samples = (Uint16)(chunksize_ * 4);
 
         SDL_AudioSpec obtained;
 		audio_device = SDL_OpenAudioDevice(NULL, 0, &audio_spec, &obtained, 0);
@@ -338,7 +339,8 @@ int gosStreamedAudio::dequeueData(void* data, uint32_t size) {
 bool gos_CreateAudio() {
     if(!g_sound_engine) {
         g_sound_engine = new SoundEngine();
-        return g_sound_engine->init(44100/2, true, true, true);
+        // the original mixed at 22050 Hz, the rate of its sounds
+        return g_sound_engine->init(Environment.audioRate > 0 ? Environment.audioRate : 48000, true, true, true);
     }
     return true;
 }
@@ -443,9 +445,10 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
     }
 
     uint32_t num_datapoints = src_datasize /(src_channels * ((SDL_AUDIO_MASK_BITSIZE & src_fmt) / 8));
-    uint32_t audio_data_size = num_datapoints * dst_channels * ((SDL_AUDIO_MASK_BITSIZE & dst_fmt) / 8);
-    double mul_k = (double)dst_freq / (double)src_freq;
-    audio_data_size =(uint32_t)(audio_data_size * mul_k);
+    // whole sample frames only, the rates don't have to be multiples of each other
+    const uint32_t dst_frames = (uint32_t)((uint64_t)num_datapoints * dst_freq / src_freq);
+    const uint32_t dst_frame_size = dst_channels * ((SDL_AUDIO_MASK_BITSIZE & dst_fmt) / 8);
+    uint32_t audio_data_size = dst_frames * dst_frame_size;
 
     uint8_t* audio_data = new uint8_t[audio_data_size];
     memset(audio_data, 0, audio_data_size);
@@ -492,12 +495,10 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
             return;
         }
 
-		// for some reason len_cvt may be less than required :-/
-        gosASSERT(cvt.len_cvt >= (int)audio_data_size);
-		if(cvt.len_cvt < (int)audio_data_size)
-            SPEW(("AUDIO", "cvt.len_cvt != audio_data_len %d != %d\n", cvt.len_cvt, audio_data_size));
-		if (cvt.len_cvt < (int)audio_data_size)
-			audio_data_size = cvt.len_cvt;
+        // resampling may give a few sample frames less, but never much less
+        gosASSERT(cvt.len_cvt + (int)(64 * dst_frame_size) >= (int)audio_data_size);
+        if(cvt.len_cvt < (int)audio_data_size)
+            audio_data_size = cvt.len_cvt - cvt.len_cvt % dst_frame_size;
 
         // if conversion took place in original buffer
         if(audio_data != cvt.buf) {

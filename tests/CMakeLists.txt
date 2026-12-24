@@ -2,8 +2,11 @@ set(TEST_SOURCES
     test_main.cpp
     test_audio.cpp
     test_files.cpp
+    test_fixed_step.cpp
+    test_heap.cpp
     test_input.cpp
     test_lz.cpp
+    test_mipmap.cpp
     test_platform.cpp
     test_save_conversion.cpp
     ../code/savegame.cpp
@@ -11,6 +14,7 @@ set(TEST_SOURCES
     test_strings.cpp
     test_struct_layout.cpp
     test_timing.cpp
+    test_ui_layout.cpp
     test_viewport.cpp
     test_stuff.cpp
     )
@@ -30,3 +34,10 @@ target_include_directories(mc2_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../
 target_link_libraries(mc2_gl_tests gameos windows ${SDL2_LIBRARIES} SDL2_mixer::SDL2_mixer GLEW::GLEW OpenGL::GL ${ADDITIONAL_LIBS})
 add_test(NAME mc2_gl_tests COMMAND mc2_gl_tests)
 set_tests_properties(mc2_gl_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+# draws with the game's renderer, which loads the shaders from the current directory
+add_executable(mc2_render_tests test_gl_render.cpp)
+target_include_directories(mc2_render_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty")
+target_link_libraries(mc2_render_tests gameos windows ${SDL2_LIBRARIES} SDL2_mixer::SDL2_mixer GLEW::GLEW OpenGL::GL ${ADDITIONAL_LIBS})
+add_test(NAME mc2_render_tests COMMAND mc2_render_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set_tests_properties(mc2_render_tests PROPERTIES SKIP_RETURN_CODE 77)

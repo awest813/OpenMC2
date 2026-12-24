@@ -1,6 +1,7 @@
 #include "gameos.hpp"
 #include "toolos.hpp"
 #include "memorymanager.hpp" // gos_Heap
+#include "utils/heap_blocks.h"
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h> // rand
@@ -147,7 +148,12 @@ HGOSHEAP __stdcall gos_CreateMemoryHeap(char const* HeapName, DWORD MaximumSize/
 }
 void __stdcall gos_DestroyMemoryHeap(HGOSHEAP Heap, bool shouldBeEmpty/* = true*/)
 {
-    // shouldBeEmpty ?? should Instances be zero or what?
+    if(!Heap)
+        return;
+    // blocks still on the heap go with it, like in the original. MC2_KEEP_HEAPS=1 leaves them allocated,
+    // to find out whether something still uses a block of a destroyed heap
+    static const bool keep_blocks = getenv("MC2_KEEP_HEAPS") && getenv("MC2_KEEP_HEAPS")[0] == '1';
+    heap_blocks::release_all(Heap, !keep_blocks);
     delete Heap;
     Heap = nullptr;
 }
@@ -202,39 +208,39 @@ void* __cdecl operator new[](size_t size, HGOSHEAP Heap)
 
 void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP Heap/* = 0*/)
 {
-    // FIXME: TODO: !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-    // FIXME: TODO: each malloc should record memory allocation for current heap on a stack
-    // FIXME: TODO: so that when Heap destroy() is called all memory will be freed
-
-    /*
-    gosHeap* heap = NULL;
-
-    if(Heap) {
-        heap = (gosHeap*)Heap;
-    } else { 
-        heap = gos_GetCurrentHeap();
-    }
-
-    if(heap)
-        heap->BytesAllocated += bytes;
-
-    if(bytes > 1024*1024)
-    {
-        PAUSE((""));
-    }
-    */
+    // Heap and the current heap (gos_PushCurrentHeap) are ignored, such blocks are not freed with the heap:
+    // the port's own objects may be allocated while one is pushed, and have to outlive it.
+    // The game's heaps (UserHeap) use gos_MallocOnHeap
     return malloc(bytes);
 }
+
+void* __stdcall gos_MallocOnHeap(size_t bytes, HGOSHEAP Heap)
+{
+    void* ptr = malloc(bytes);
+    if(ptr)
+        heap_blocks::add(ptr, Heap);
+    return ptr;
+}
+
 void __stdcall gos_Free(void* ptr)
 {
-    /*
-    gosHeap* heap = (gosHeap*)gos_GetCurrentHeap();
-    if(Heap) {
-        gosHeap* heap = (gosHeap*)Heap;
-        heap->BytesAllocated -= // ??? ;
-    }
-    */
+    heap_blocks::forget(ptr);
     free(ptr);
+}
+
+bool __stdcall gos_FreeOnHeap(void* ptr, HGOSHEAP Heap)
+{
+    if(!ptr)
+        return true;
+    if(!heap_blocks::remove(ptr, Heap))
+        return false;
+    free(ptr);
+    return true;
+}
+
+size_t __stdcall gos_GetHeapBlockCount(HGOSHEAP Heap)
+{
+    return heap_blocks::count(Heap);
 }
 ////////////////////////////////////////////////////////////////////////////////
 

@@ -9,6 +9,7 @@
 #include"missiongui.h"
 
 #include"soundsys.h"
+#include"utils/ui_layout.h"
 #include"../resource.h"
 
 extern SoundSystem *sndSystem;
@@ -112,6 +113,11 @@ CPrefs::CPrefs() {
 	stretchToFit = false;
 	vsync = 1;
 	maxFrameRate = 0;
+	uiScale = 100;
+	fixedTimestep = 0;
+	antiAlias = 0;
+	mipmaps = 0;
+	audioRate = 48000;
 
 #if 0
 	FilterState = gos_FilterNone;
@@ -224,6 +230,14 @@ int CPrefs::load( const char* pFileName ) {
 			if (result != NO_ERR)
 				resolutionY = 600;
 
+			// any size goes, except those the interface can't work with
+			if (resolutionX < ui_layout::MIN_WIDTH || resolutionY < ui_layout::MIN_HEIGHT ||
+				resolutionX > 16384 || resolutionY > 16384)
+			{
+				resolutionX = 800;
+				resolutionY = 600;
+			}
+
 			result = prefsFile->readIdBoolean("FullScreen",fullScreen);
 			if (result != NO_ERR)
 				fullScreen = false;
@@ -318,6 +332,21 @@ int CPrefs::load( const char* pFileName ) {
 			result = prefsFile->readIdLong( "MaxFrameRate", maxFrameRate );
 			if ( result != NO_ERR || maxFrameRate < 0 )
 				maxFrameRate = 0;
+			result = prefsFile->readIdLong( "UIScale", uiScale );
+			if ( result != NO_ERR || uiScale < 0 || uiScale > 1000 || (uiScale > 0 && uiScale < 100) )
+				uiScale = 100;
+			result = prefsFile->readIdLong( "FixedTimestep", fixedTimestep );
+			if ( result != NO_ERR || (fixedTimestep != 0 && (fixedTimestep < 10 || fixedTimestep > 240)) )
+				fixedTimestep = 0;
+			result = prefsFile->readIdLong( "AntiAlias", antiAlias );
+			if ( result != NO_ERR || antiAlias < 0 || antiAlias > 16 )
+				antiAlias = 0;
+			result = prefsFile->readIdLong( "Mipmaps", mipmaps );
+			if ( result != NO_ERR || mipmaps < 0 || mipmaps > 2 )
+				mipmaps = 0;
+			result = prefsFile->readIdLong( "AudioRate", audioRate );
+			if ( result != NO_ERR || audioRate < 11025 || audioRate > 192000 )
+				audioRate = 48000;
 
 		}
 
@@ -383,6 +412,11 @@ int CPrefs::save() {
 			result = prefsFile->writeIdBoolean( "StretchToFit", stretchToFit );
 			result = prefsFile->writeIdLong( "VSync", vsync );
 			result = prefsFile->writeIdLong( "MaxFrameRate", maxFrameRate );
+			result = prefsFile->writeIdLong( "UIScale", uiScale );
+			result = prefsFile->writeIdLong( "FixedTimestep", fixedTimestep );
+			result = prefsFile->writeIdLong( "AntiAlias", antiAlias );
+			result = prefsFile->writeIdLong( "Mipmaps", mipmaps );
+			result = prefsFile->writeIdLong( "AudioRate", audioRate );
 			char blockName[64];
 			for ( int i = 0; i < 10; i++ )
 			{	
@@ -427,10 +461,22 @@ int CPrefs::save() {
 	return 0;
 }
 
+void CPrefs::getGameResolution( int* width, int* height ) const {
+	ui_layout::logical_resolution( resolutionX, resolutionY, (int)uiScale, width, height );
+}
+
 int CPrefs::applyPrefs(bool applyRes) {
 	Environment.stretchToWindow = stretchToFit;
 	Environment.swapInterval = (int)vsync;
 	Environment.maxFrameRate = (int)maxFrameRate;
+	Environment.fixedTimestep = (int)fixedTimestep;
+	Environment.antiAliasSamples = (int)antiAlias;
+	Environment.mipmaps = (int)mipmaps;
+	Environment.audioRate = (int)audioRate;
+
+	// with a scaled interface the window keeps its size on the 800x600 screens as well
+	Environment.windowWidth = uiScale != 100 ? resolutionX : 0;
+	Environment.windowHeight = uiScale != 100 ? resolutionY : 0;
 
 	if (soundSystem) {
 		/*soundSystem doesn't seem to do anything*/
@@ -493,6 +539,9 @@ int CPrefs::applyPrefs(bool applyRes) {
 		if (Environment.fullScreen && fullScreen)
 			localFullScreen = false;
 
+        int gameResX, gameResY;
+        getGameResolution( &gameResX, &gameResY );
+
         HGOSWINDOW win = gos_GetWindow();
         if(!win)
             win = gos_CreateWindow(this->resolutionX, this->resolutionY, bitDepth, this->displayNumber);
@@ -503,16 +552,16 @@ int CPrefs::applyPrefs(bool applyRes) {
 
 
         if(!gos_GetRenderer()) {
-            if(false == gos_CreateRenderer(win, this->resolutionX, this->resolutionY)) {
+            if(false == gos_CreateRenderer(win, gameResX, gameResY)) {
                 SPEW(("[INIT]", "Failed to create renderer\n"));
                 return -1;
             }
         }
 
         if (renderer == 3)
-            gos_SetScreenMode(this->resolutionX, this->resolutionY, bitDepth,0,0,0,true,localFullScreen,0,localWindow,0,localRenderer);
+            gos_SetScreenMode(gameResX, gameResY, bitDepth,0,0,0,true,localFullScreen,0,localWindow,0,localRenderer);
         else
-            gos_SetScreenMode(this->resolutionX, this->resolutionY, bitDepth,renderer,0,0,0,localFullScreen,0,localWindow,0,localRenderer);
+            gos_SetScreenMode(gameResX, gameResY, bitDepth,renderer,0,0,0,localFullScreen,0,localWindow,0,localRenderer);
 
         if(!gos_CreateAudio())
         {   // not an error

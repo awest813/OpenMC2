@@ -427,7 +427,11 @@ long Mission::update (void)
 			if (LastTimeGetTime != 0xffffffff)
 			{
 				float milliseconds = currentTimeGetTime - LastTimeGetTime;
-				scenarioTime += (milliseconds / 1000.0f);
+				// with a fixed timestep all of the simulation runs on the same clock
+				if (Environment.fixedTimestep > 0)
+					scenarioTime += frameLength;
+				else
+					scenarioTime += (milliseconds / 1000.0f);
 			}
 			LastTimeGetTime = currentTimeGetTime;
 
@@ -471,6 +475,14 @@ long Mission::update (void)
 #endif
 
 		mcTextureManager->clearArrays();
+
+		// What the last update prepared for drawing was not drawn when several fixed timesteps run in a
+		// row. Otherwise render() has reset these already
+		colorPool->reset();
+		vertexPool->reset();
+		facePool->reset();
+		shadowPool->reset();
+		trianglePool->reset();
 		
 		if (missionInterface)
 			ProfileTime(MCTimeInterfaceUpdate,missionInterface->update());

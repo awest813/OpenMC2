@@ -46,6 +46,16 @@ inline void window_to_viewport(float wx, float wy, int window_w, int window_h, i
     *out_y = y < 0.0f ? 0.0f : (y > 1.0f ? 1.0f : y);
 }
 
+// The opposite direction: a position in logical pixels to window coordinates.
+inline void logical_to_window(float lx, float ly, int logical_w, int logical_h, int window_w, int window_h,
+                              int drawable_w, int drawable_h, const Rect& vp, float* out_x, float* out_y)
+{
+    const float sx = drawable_w > 0 ? (float)window_w / (float)drawable_w : 1.0f;
+    const float sy = drawable_h > 0 ? (float)window_h / (float)drawable_h : 1.0f;
+    *out_x = logical_w > 0 ? ((float)vp.x + lx * (float)vp.w / (float)logical_w) * sx : lx;
+    *out_y = logical_h > 0 ? ((float)vp.y + ly * (float)vp.h / (float)logical_h) * sy : ly;
+}
+
 // How many logical pixels one window coordinate unit covers (for mouse deltas).
 inline void window_to_logical_scale(int window_w, int window_h, int drawable_w, int drawable_h,
                                     const Rect& vp, int logical_w, int logical_h, float* scale_x, float* scale_y)

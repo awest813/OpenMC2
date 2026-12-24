@@ -683,6 +683,8 @@ class gosTexture {
 
             is_locked_ = false;
             is_from_memory_ = from_memory;
+            has_mipmaps_ = false;
+            locked_pixels_ = NULL;
         }
 
         gosTexture(gos_TextureFormat fmt, DWORD hints, DWORD w, DWORD h, const char* texname)
@@ -707,6 +709,8 @@ class gosTexture {
 
             is_locked_ = false;
             is_from_memory_ = true;
+            has_mipmaps_ = false;
+            locked_pixels_ = NULL;
         }
 
         bool createHardwareTexture();
@@ -728,6 +732,7 @@ class gosTexture {
         }
 
         uint32_t getTextureId() const { return tex_.id; }
+        bool hasMipmaps() const { return has_mipmaps_; }
         TexType getTextureType() const { return tex_.type_; }
 
         BYTE* Lock(int mipl_level, bool is_read_only, int* pitch) {
@@ -738,11 +743,16 @@ class gosTexture {
             *pitch = tex_.w;
 
             // always return bgra8 formatted data
-            return (BYTE*)lock_.lock(tex_, is_read_only);
+            BYTE* pixels = (BYTE*)lock_.lock(tex_, is_read_only);
+            locked_pixels_ = is_read_only ? NULL : pixels;
+            return pixels;
         }
 
         void Unlock() {
             gosASSERT(is_locked_ == true);
+            if(has_mipmaps_ && locked_pixels_)
+                uploadMipmaps(tex_, locked_pixels_, GL_BGRA, tex_.fmt_ == TF_RGB8);
+            locked_pixels_ = NULL;
             lock_.unlock(tex_);
             is_locked_ = false;
         }
@@ -758,9 +768,28 @@ class gosTexture {
             gosASSERT(tex_.w*tex_.h * getTexFormatPixelSize(tex_.fmt_) >= size);
             lock_.invalidate();
             updateTexture(tex_, data, TF_COUNT/*tex_.fmt_*/);
+            if(has_mipmaps_)
+                createMipmaps(data);
         }
 
     private:
+        // options.cfg: Mipmaps. pixels has 3 (RGB) or 4 (RGBA) channels
+        void createMipmaps(const unsigned char* pixels) {
+            has_mipmaps_ = tex_.isValid() && (tex_.w > 1 || tex_.h > 1) && (tex_.fmt_ == TF_RGB8 || tex_.fmt_ == TF_RGBA8) &&
+                (Environment.mipmaps == 2 || (Environment.mipmaps == 1 && !(hints_ & gosHint_DisableMipmap)));
+            if(!has_mipmaps_)
+                return;
+            if(tex_.fmt_ == TF_RGBA8) {
+                uploadMipmaps(tex_, pixels, GL_RGBA, false);
+                return;
+            }
+            const size_t n = (size_t)tex_.w * tex_.h;
+            std::vector<uint8_t> rgba(n * 4, 255);
+            for(size_t i = 0; i < n; ++i)
+                memcpy(&rgba[i * 4], pixels + i * 3, 3);
+            uploadMipmaps(tex_, rgba.data(), GL_RGBA, true);
+        }
+
         BYTE* pcompdata_;
         TextureLock lock_;
         DWORD size_;
@@ -773,6 +802,8 @@ class gosTexture {
 
         bool is_locked_;
         bool is_from_memory_; // not loaded from file
+        bool has_mipmaps_;
+        const BYTE* locked_pixels_; // when locked for writing
 };
 
 struct gosTextAttribs {
@@ -851,6 +882,7 @@ bool gosTexture::createHardwareTexture() {
         format_ = convertIfNecessary(img, format_);
 
         tex_ = create2DTexture(img.getWidth(), img.getHeight(), tf, img.getPixels());
+        createMipmaps(img.getPixels());
         return tex_.isValid();
 
     } else if(pcompdata_ && size_ > 0) {
@@ -874,6 +906,7 @@ bool gosTexture::createHardwareTexture() {
         format_ = convertIfNecessary(img, format_);
 
         tex_ = create2DTexture(img.getWidth(), img.getHeight(), tf, img.getPixels());
+        createMipmaps(img.getPixels());
         return tex_.isValid();
     } else {
         gosASSERT(tex_.w >0 && tex_.h > 0);
@@ -888,6 +921,7 @@ bool gosTexture::createHardwareTexture() {
                 pdata[i] = 0xFF00FFFF;
         }
         tex_ = create2DTexture(tex_.w, tex_.h, tf, (const uint8_t*)pdata);
+        createMipmaps((const uint8_t*)pdata);
         delete[] pdata;
         return tex_.isValid();
     }
@@ -945,6 +979,12 @@ class gosRenderer {
             height_ = h;
             ctx_h_ = ctx_h;
             win_h_ = win_h;
+
+            batch_type_ = BATCH_NONE;
+            in_frame_ = false;
+            num_batches_ = 0;
+            const char* env = getenv("MC2_NO_BATCHING"); // for comparisons
+            batching_ = !(env && env[0] == '1');
         }
 
         uint32_t addTexture(gosTexture* texture) {
@@ -1050,6 +1090,7 @@ class gosRenderer {
             // FIXME: bad use object list, with stable ids
             // to not waste space
             gosASSERT(textureList_.size() > texture_id);
+            flushBatch();
             delete textureList_[texture_id];
             textureList_[texture_id] = 0;
         }
@@ -1125,7 +1166,7 @@ class gosRenderer {
         void pushRenderStates();
         void popRenderStates();
 
-        void applyRenderStates();
+        void applyRenderStates(); // the current ones, after drawing what is batched
 
         void drawQuads(gos_VERTEX* vertices, int count);
         void drawLines(gos_VERTEX* vertices, int count);
@@ -1142,6 +1183,10 @@ class gosRenderer {
         void init();
         void destroy();
         void flush();
+        void flushBatch();
+        void setBatching(bool enabled) { flushBatch(); batching_ = enabled; }
+        // of the current or last frame: what the game asked for, and what was sent to OpenGL
+        void getDrawCallStats(uint32_t* draw_calls, uint32_t* batches) const { *draw_calls = num_draw_calls_; *batches = num_batches_; }
 
         // debug interface
         void setNumDrawCallsToDraw(uint32_t num) { num_draw_calls_to_draw_ = num; }
@@ -1176,6 +1221,15 @@ class gosRenderer {
 		vec4 fog_color_;
 
         void initRenderStates();
+        void applyRenderStates(const RenderState& states);
+
+        // Draw calls in a row which use the same render states are collected and drawn together, in the
+        // same order. flushBatch() has to be called before anything else is drawn, and before a texture
+        // is changed or deleted
+        enum BatchType { BATCH_NONE, BATCH_TRIANGLES, BATCH_LINES };
+        // false if it is too much for a single draw call
+        bool beginBatch(BatchType type, int num_vertices, int num_indices);
+        void endBatch();
 
         std::vector<gosTexture*> textureList_;
         std::vector<gosFont*> fontList_;
@@ -1229,8 +1283,6 @@ class gosRenderer {
 
 		vec4 render_viewport_;
         
-        gosMesh* quads_;
-        gosMesh* tris_;
         gosMesh* indexed_tris_;
         gosMesh* lines_;
         gosMesh* points_;
@@ -1248,6 +1300,11 @@ class gosRenderer {
         bool break_on_draw_call_;
         uint32_t break_draw_call_num_;
 
+        BatchType batch_type_;
+        RenderState batchStates_;
+        bool batching_;
+        bool in_frame_;
+        uint32_t num_batches_;
 };
 
 const std::string gosRenderer::s_Foreground = std::string("Foreground");
@@ -1271,11 +1328,8 @@ void gosRenderer::init() {
     // setup viewport
     setupViewport(true, 1.0f, true, 0, 0.0f, 0.0f, 1.0f, 1.0f);
 
-    quads_ = gosMesh::makeMesh(PRIMITIVE_TRIANGLELIST, 1024*10);
-    gosASSERT(quads_);
-    tris_ = gosMesh::makeMesh(PRIMITIVE_TRIANGLELIST, 1024*10);
-    gosASSERT(tris_);
-    indexed_tris_ = gosMesh::makeMesh(PRIMITIVE_TRIANGLELIST, 1024*10, 1024*10);
+    // quads, triangles and indexed triangles
+    indexed_tris_ = gosMesh::makeMesh(PRIMITIVE_TRIANGLELIST, 1024*10, 1024*10*3);
     gosASSERT(indexed_tris_);
     lines_ = gosMesh::makeMesh(PRIMITIVE_LINELIST, 1024*10);
     gosASSERT(lines_);
@@ -1345,8 +1399,6 @@ void gosRenderer::init() {
 
 void gosRenderer::destroy() {
 
-    gosMesh::destroy(quads_);
-    gosMesh::destroy(tris_);
     gosMesh::destroy(indexed_tris_);
     gosMesh::destroy(lines_);
     gosMesh::destroy(points_);
@@ -1435,56 +1487,62 @@ void gosRenderer::popRenderStates()
 }
 
 void gosRenderer::applyRenderStates() {
+    // anything drawn next comes after what was batched
+    flushBatch();
+    applyRenderStates(renderStates_);
+}
+
+void gosRenderer::applyRenderStates(const RenderState& states) {
 
 	////////////////////////////////////////////////////////////////////////////////
-	switch (renderStates_[gos_State_Culling]) {
+	switch (states[gos_State_Culling]) {
 		case gos_Cull_None: glDisable(GL_CULL_FACE); break;
 		case gos_Cull_CW:	
 		case gos_Cull_CCW:
 			glEnable(GL_CULL_FACE);
 			// by default in OpenGL front face is CCW (could be changed by glFrontFace)
-			glCullFace(renderStates_[gos_State_Culling] == gos_Cull_CW ? GL_BACK : GL_FRONT);
+			glCullFace(states[gos_State_Culling] == gos_Cull_CW ? GL_BACK : GL_FRONT);
 			break;
 		default: gosASSERT(0 && "Wrong cull face value");
 	}
-	curStates_[gos_State_Culling] = renderStates_[gos_State_Culling];
+	curStates_[gos_State_Culling] = states[gos_State_Culling];
 
 	////////////////////////////////////////////////////////////////////////////////
 
 	////////////////////////////////////////////////////////////////////////////////
-	fog_color_ = uint32_to_vec4(renderStates_[gos_State_Fog]);
-	curStates_[gos_State_Fog] = renderStates_[gos_State_Fog];
+	fog_color_ = uint32_to_vec4(states[gos_State_Fog]);
+	curStates_[gos_State_Fog] = states[gos_State_Fog];
 
    ////////////////////////////////////////////////////////////////////////////////
-   switch(renderStates_[gos_State_ZWrite]) {
+   switch(states[gos_State_ZWrite]) {
        case 0: glDepthMask(GL_FALSE); break;
        case 1: glDepthMask(GL_TRUE); break;
        default: gosASSERT(0 && "Wrong depth write value");
    }
-   curStates_[gos_State_ZWrite] = renderStates_[gos_State_ZWrite];
+   curStates_[gos_State_ZWrite] = states[gos_State_ZWrite];
 
    ////////////////////////////////////////////////////////////////////////////////
-   if(0 == renderStates_[gos_State_ZCompare]) {
+   if(0 == states[gos_State_ZCompare]) {
        glDisable(GL_DEPTH_TEST);
    } else {
        glEnable(GL_DEPTH_TEST);
    }
-   switch(renderStates_[gos_State_ZCompare]) {
+   switch(states[gos_State_ZCompare]) {
        case 0: glDepthFunc(GL_ALWAYS); break;
        case 1: glDepthFunc(GL_LEQUAL); break;
        case 2: glDepthFunc(GL_LESS); break;
        default: gosASSERT(0 && "Wrong depth test value");
    }
-   curStates_[gos_State_ZCompare] = renderStates_[gos_State_ZCompare];
+   curStates_[gos_State_ZCompare] = states[gos_State_ZCompare];
 
    ////////////////////////////////////////////////////////////////////////////////
-   bool disable_blending = renderStates_[gos_State_AlphaMode] == gos_Alpha_OneZero;
+   bool disable_blending = states[gos_State_AlphaMode] == gos_Alpha_OneZero;
    if(disable_blending) {
        glDisable(GL_BLEND);
    } else {
        glEnable(GL_BLEND);
    }
-   switch(renderStates_[gos_State_AlphaMode]) {
+   switch(states[gos_State_AlphaMode]) {
        case gos_Alpha_OneZero:          glBlendFunc(GL_ONE, GL_ZERO); break;
        case gos_Alpha_OneOne:           glBlendFunc(GL_ONE, GL_ONE); break;
        case gos_Alpha_AlphaInvAlpha:    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); break;
@@ -1492,11 +1550,11 @@ void gosRenderer::applyRenderStates() {
        case gos_Alpha_AlphaOne:         glBlendFunc(GL_SRC_ALPHA, GL_ONE); break;
        default: gosASSERT(0 && "Wrong alpha mode value");
    }
-   curStates_[gos_State_AlphaMode] = renderStates_[gos_State_AlphaMode];
+   curStates_[gos_State_AlphaMode] = states[gos_State_AlphaMode];
 
    ////////////////////////////////////////////////////////////////////////////////
    #if 0 // now in shaders (this is not supported in CORE OpenGL profile
-   bool enable_alpha_test = renderStates_[gos_State_AlphaTest] == 1;
+   bool enable_alpha_test = states[gos_State_AlphaTest] == 1;
    if(enable_alpha_test) {
        glEnable(GL_ALPHA_TEST);
        glAlphaFunc(GL_NOTEQUAL, 0.0f);
@@ -1504,45 +1562,44 @@ void gosRenderer::applyRenderStates() {
        glDisable(GL_ALPHA_TEST);
    }
    #endif
-   curStates_[gos_State_AlphaTest] = renderStates_[gos_State_AlphaTest];
+   curStates_[gos_State_AlphaTest] = states[gos_State_AlphaTest];
 
    ////////////////////////////////////////////////////////////////////////////////
    TexFilterMode filter = TFM_NONE;
-   switch(renderStates_[gos_State_Filter]) {
+   switch(states[gos_State_Filter]) {
        case gos_FilterNone: filter = TFM_NEAREST; break;
        case gos_FilterBiLinear : filter = TFM_LINEAR; break;
        case gos_FilterTriLinear: filter = TFM_LNEAR_MIPMAP_LINEAR; break;
    }
-   // no mips for now, so ensure no invalid filters used
-   //gosASSERT(filter == TFM_NEAREST || filter == TFM_LINEAR);
-   // i do not know of any mipmaps that we are using
+   // whether mipmaps are used depends on the texture, see below
    if(filter == TFM_LNEAR_MIPMAP_LINEAR)
        filter = TFM_LINEAR;
 
    // in this case does not necessaily mean, that state was set, because in OpenGL this is binded to texture (unless separate sampler state extension is used, which is not currently)
-   curStates_[gos_State_Filter] = renderStates_[gos_State_Filter];
+   curStates_[gos_State_Filter] = states[gos_State_Filter];
   
    ////////////////////////////////////////////////////////////////////////////////
    TexAddressMode address_mode = 
-       renderStates_[gos_State_TextureAddress] == gos_TextureWrap ? TAM_REPEAT : TAM_CLAMP_TO_EDGE;
+       states[gos_State_TextureAddress] == gos_TextureWrap ? TAM_REPEAT : TAM_CLAMP_TO_EDGE;
    // in this case does not necessarily mean, that state was set, because in OpenGL this is binded to texture (unless separate sampler state extension is used, which is not currently)
-   curStates_[gos_State_TextureAddress] = renderStates_[gos_State_TextureAddress];
+   curStates_[gos_State_TextureAddress] = states[gos_State_TextureAddress];
 
    ////////////////////////////////////////////////////////////////////////////////
    uint32_t tex_states[] = { gos_State_Texture, gos_State_Texture2, gos_State_Texture3 };
    for(int i=0; i<sizeof(tex_states) / sizeof(tex_states[0]); ++i) {
-       DWORD gosTextureHandle = renderStates_[tex_states[i]];
+       DWORD gosTextureHandle = states[tex_states[i]];
 
        glActiveTexture(GL_TEXTURE0 + i);
 
        gosTexture* tex = gosTextureHandle == INVALID_TEXTURE_ID ? 0 : this->getTexture(gosTextureHandle);
        if(tex) {
            glBindTexture(GL_TEXTURE_2D, tex->getTextureId());
-           setSamplerParams(tex->getTextureType(), address_mode, filter);
+           setSamplerParams(tex->getTextureType(), address_mode,
+                   filter == TFM_LINEAR && tex->hasMipmaps() ? TFM_LNEAR_MIPMAP_LINEAR : filter);
 
            gosTextureInfo texinfo;
            tex->getTextureInfo(&texinfo);
-           if(renderStates_[gos_State_TextureMapBlend] == gos_BlendDecal && texinfo.format_ == gos_Texture_Alpha)
+           if(states[gos_State_TextureMapBlend] == gos_BlendDecal && texinfo.format_ == gos_Texture_Alpha)
            {
                PAUSE((""));
            }
@@ -1559,10 +1616,15 @@ void gosRenderer::beginFrame()
 {
     glBindVertexArray(gVAO);
     num_draw_calls_ = 0;
+    num_batches_ = 0;
+    in_frame_ = true;
 }
 
 void gosRenderer::endFrame()
 {
+    flushBatch();
+    in_frame_ = false;
+
     // check for file changes every half second
     // shader hot reload (stat()s every shader file) only when debugging
     static uint64_t last_check_time = timing::get_wall_time_ms();
@@ -1591,7 +1653,9 @@ void gosRenderer::handleEvents()
                 0, 0, 1.0f, 0.0f,
                 0, 0, 0.0f, 1.0f);
 
-        if(graphics::resize_window(win_h_, width_, height_))
+        // the picture is scaled when the window has a size of its own (options.cfg: UIScale)
+        const bool own_size = Environment.windowWidth > 0 && Environment.windowHeight > 0;
+        if(graphics::resize_window(win_h_, own_size ? Environment.windowWidth : width_, own_size ? Environment.windowHeight : height_))
 		{
             graphics::set_window_fullscreen(win_h_, reqGotoFullscreen);
 
@@ -1651,49 +1715,79 @@ gosRenderMaterial* gosRenderer::selectLightedRenderMaterial(const RenderState& r
     }
 }
 
+bool gosRenderer::beginBatch(BatchType type, int num_vertices, int num_indices)
+{
+    gosMesh* mesh = type == BATCH_LINES ? lines_ : indexed_tris_;
+    if(num_vertices > mesh->getVertexCapacity() || num_indices > mesh->getIndexCapacity()) {
+        SPEW(("GRAPHICS", "Draw call with too many vertices skipped\n"));
+        return false;
+    }
+
+    const bool fits = mesh->getNumVertices() + num_vertices <= mesh->getVertexCapacity() &&
+        mesh->getNumIndices() + num_indices <= mesh->getIndexCapacity();
+    if(type != batch_type_ || !fits || memcmp(batchStates_, renderStates_, sizeof(batchStates_)) != 0)
+        flushBatch();
+
+    batch_type_ = type;
+    memcpy(batchStates_, renderStates_, sizeof(batchStates_));
+    // what flushing will apply: other code asks for these after drawing
+    memcpy(curStates_, renderStates_, sizeof(curStates_));
+
+    return true;
+}
+
+void gosRenderer::endBatch()
+{
+    // The game also draws outside of frames, which shows nothing: the screen is cleared first. The draw
+    // call debugger needs to stop at single calls
+    if(!batching_ || !in_frame_ || num_draw_calls_to_draw_ != 0 || break_on_draw_call_)
+        flushBatch();
+}
+
+void gosRenderer::flushBatch()
+{
+    if(batch_type_ == BATCH_NONE)
+        return;
+    const BatchType type = batch_type_;
+    batch_type_ = BATCH_NONE;
+
+    applyRenderStates(batchStates_);
+    num_batches_++;
+
+    if(type == BATCH_LINES) {
+        basic_material_->setTransform(projection_);
+        basic_material_->setFogColor(fog_color_);
+        lines_->draw(basic_material_);
+        lines_->rewind();
+    } else {
+        gosRenderMaterial* mat = selectBasicRenderMaterial(batchStates_);
+        gosASSERT(mat);
+
+        mat->setTransform(projection_);
+        mat->setFogColor(fog_color_);
+        indexed_tris_->drawIndexed(mat);
+        indexed_tris_->rewind();
+    }
+}
+
 void gosRenderer::drawQuads(gos_VERTEX* vertices, int count) {
     gosASSERT(vertices);
 
     if(beforeDrawCall()) return;
 
-    int num_quads = count / 4;
-    int num_vertices = num_quads * 6;
+    const int num_quads = count / 4;
+    if(!beginBatch(BATCH_TRIANGLES, num_quads * 4, num_quads * 6))
+        return;
 
-    if(quads_->getNumVertices() + num_vertices > quads_->getVertexCapacity()) {
-        applyRenderStates();
-        gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-        gosASSERT(mat);
-
-        mat->setTransform(projection_);
-        mat->setFogColor(fog_color_);
-        quads_->draw(mat);
-        quads_->rewind();
-    } 
-
-    gosASSERT(quads_->getNumVertices() + num_vertices <= quads_->getVertexCapacity());
     // each quad (4 vertices) becomes 2 triangles
-    for(int i=0; i + 3 < count; i+=4) {
-
-        quads_->addVertices(vertices + i + 0, 1);
-        quads_->addVertices(vertices + i + 1, 1);
-        quads_->addVertices(vertices + i + 2, 1);
-
-        quads_->addVertices(vertices + i + 0, 1);
-        quads_->addVertices(vertices + i + 2, 1);
-        quads_->addVertices(vertices + i + 3, 1);
+    for(int i=0; i<num_quads; ++i) {
+        const WORD first = (WORD)indexed_tris_->getNumVertices();
+        WORD indices[] = { first, (WORD)(first + 1), (WORD)(first + 2), first, (WORD)(first + 2), (WORD)(first + 3) };
+        indexed_tris_->addVertices(vertices + i * 4, 4);
+        indexed_tris_->addIndices(indices, 6);
     }
 
-    // for now draw anyway because no render state saved for draw calls
-    applyRenderStates();
-
-    gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-    gosASSERT(mat);
-
-    mat->setTransform(projection_);
-    mat->setFogColor(fog_color_);
-    quads_->draw(mat);
-    quads_->rewind();
-
+    endBatch();
     afterDrawCall();
 }
 
@@ -1702,24 +1796,13 @@ void gosRenderer::drawLines(gos_VERTEX* vertices, int count) {
 
     if(beforeDrawCall()) return;
 
-    if(lines_->getNumVertices() + count > lines_->getVertexCapacity()) {
-        applyRenderStates();
-        basic_material_->setTransform(projection_);
-        basic_material_->setFogColor(fog_color_);
-        lines_->draw(basic_material_);
-        lines_->rewind();
-    }
-
-    gosASSERT(lines_->getNumVertices() + count <= lines_->getVertexCapacity());
+    // a vertex too many would pair up with the next call's
+    count &= ~1;
+    if(!beginBatch(BATCH_LINES, count, 0))
+        return;
     lines_->addVertices(vertices, count);
 
-    // for now draw anyway because no render state saved for draw calls
-    applyRenderStates();
-    basic_material_->setTransform(projection_);
-    basic_material_->setFogColor(fog_color_);
-    lines_->draw(basic_material_);
-    lines_->rewind();
-
+    endBatch();
     afterDrawCall();
 }
 
@@ -1741,6 +1824,8 @@ void gosRenderer::drawPoints(gos_VERTEX* vertices, int count) {
 
     // for now draw anyway because no render state saved for draw calls
     applyRenderStates();
+    basic_material_->setTransform(projection_);
+    basic_material_->setFogColor(fog_color_);
     points_->draw(basic_material_);
     points_->rewind();
 
@@ -1754,32 +1839,18 @@ void gosRenderer::drawTris(gos_VERTEX* vertices, int count) {
 
     if(beforeDrawCall()) return;
 
-    if(tris_->getNumVertices() + count > tris_->getVertexCapacity()) {
-        applyRenderStates();
+    count -= count % 3;
+    if(!beginBatch(BATCH_TRIANGLES, count, count))
+        return;
 
-        gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-        gosASSERT(mat);
+    const int first = indexed_tris_->getNumVertices();
+    indexed_tris_->addVertices(vertices, count);
+    for(int i=0; i<count; ++i) {
+        WORD index = (WORD)(first + i);
+        indexed_tris_->addIndices(&index, 1);
+    }
 
-        mat->setTransform(projection_);
-		mat->setFogColor(fog_color_);
-        tris_->draw(mat);
-        tris_->rewind();
-    } 
-
-    gosASSERT(tris_->getNumVertices() + count <= tris_->getVertexCapacity());
-    tris_->addVertices(vertices, count);
-
-    // for now draw anyway because no render state saved for draw calls
-    applyRenderStates();
-
-    gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-    gosASSERT(mat);
-
-    mat->setTransform(projection_);
-    mat->setFogColor(fog_color_);
-    tris_->draw(mat);
-    tris_->rewind();
-
+    endBatch();
     afterDrawCall();
 }
 
@@ -1790,36 +1861,18 @@ void gosRenderer::drawIndexedTris(gos_VERTEX* vertices, int num_vertices, WORD* 
 
     if(beforeDrawCall()) return;
 
-    bool not_enough_vertices = indexed_tris_->getNumVertices() + num_vertices > indexed_tris_->getVertexCapacity();
-    bool not_enough_indices = indexed_tris_->getNumIndices() + num_indices > indexed_tris_->getIndexCapacity();
-    if(not_enough_vertices || not_enough_indices){
-        applyRenderStates();
+    num_indices -= num_indices % 3;
+    if(!beginBatch(BATCH_TRIANGLES, num_vertices, num_indices))
+        return;
 
-        gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-        gosASSERT(mat);
-
-        mat->setTransform(projection_);
-		mat->setFogColor(fog_color_);
-        indexed_tris_->drawIndexed(mat);
-        indexed_tris_->rewind();
-    } 
-
-    gosASSERT(indexed_tris_->getNumVertices() + num_vertices <= indexed_tris_->getVertexCapacity());
-    gosASSERT(indexed_tris_->getNumIndices() + num_indices <= indexed_tris_->getIndexCapacity());
+    const int first = indexed_tris_->getNumVertices();
     indexed_tris_->addVertices(vertices, num_vertices);
-    indexed_tris_->addIndices(indices, num_indices);
+    for(int i=0; i<num_indices; ++i) {
+        WORD index = (WORD)(first + indices[i]);
+        indexed_tris_->addIndices(&index, 1);
+    }
 
-    // for now draw anyway because no render state saved for draw calls
-    applyRenderStates();
-
-    gosRenderMaterial* mat = selectBasicRenderMaterial(curStates_);
-    gosASSERT(mat);
-
-    mat->setTransform(projection_);
-    mat->setFogColor(fog_color_);
-    indexed_tris_->drawIndexed(mat);
-    indexed_tris_->rewind();
-
+    endBatch();
     afterDrawCall();
 }
 
@@ -2118,6 +2171,17 @@ void gosRenderer::drawText(const char* text) {
 
 void gosRenderer::flush()
 {
+    flushBatch();
+}
+
+void gos_RendererSetBatching(bool enabled) {
+    gosASSERT(g_gos_renderer);
+    g_gos_renderer->setBatching(enabled);
+}
+
+void gos_RendererGetDrawCallStats(uint32_t* draw_calls, uint32_t* batches) {
+    gosASSERT(g_gos_renderer);
+    g_gos_renderer->getDrawCallStats(draw_calls, batches);
 }
 
 
@@ -2126,7 +2190,10 @@ void gos_DestroyWindow() {
 }
 
 HGOSWINDOW gos_CreateWindow(int w, int h, int bpp, int display) {
+    graphics::set_multisampling(Environment.antiAliasSamples);
     g_win_h = graphics::create_window("mc2", w, h, bpp, display);
+    if(!g_win_h)
+        return NULL;
 
     Environment.displayIndex = display;
     graphics::get_window_size(g_win_h, &Environment.screenWidth, &Environment.screenHeight);
@@ -2515,6 +2582,7 @@ void __stdcall gos_LockTexture( DWORD Handle, DWORD MipMapSize, bool ReadOnly, T
     int pitch = 0;
     gosTexture* ptex = g_gos_renderer->getTexture(Handle);
     ptex->getTextureInfo(&info);
+    g_gos_renderer->flushBatch();
     BYTE* pdata = ptex->Lock(mip_level, ReadOnly, &pitch);
 
     TextureInfo->pTexture = (DWORD*)pdata;
@@ -2529,6 +2597,7 @@ void __stdcall gos_LockTexture( DWORD Handle, DWORD MipMapSize, bool ReadOnly, T
 void __stdcall gos_UnLockTexture( DWORD Handle )
 {
     gosTexture* ptex = g_gos_renderer->getTexture(Handle);
+    g_gos_renderer->flushBatch();
     ptex->Unlock();
 
     //gosASSERT(0 && "Not implemented");
@@ -2536,6 +2605,7 @@ void __stdcall gos_UnLockTexture( DWORD Handle )
 
 void __stdcall gos_UpdateTexture( DWORD Handle, unsigned char* data, DWORD size) {
     gosTexture* ptex = g_gos_renderer->getTexture(Handle);
+    g_gos_renderer->flushBatch();
     ptex->Update(data, size);
 }
 
@@ -2918,6 +2988,7 @@ void __stdcall gos_ApplyRenderMaterial(HGOSRENDERMATERIAL material)
 {
 	gosASSERT(material);
 
+	g_gos_renderer->flushBatch();
 	material->apply();
 	material->setSamplerUnit(gosMesh::s_tex1, 0);
 	material->setSamplerUnit(gosMesh::s_tex2, 1);
@@ -2929,6 +3000,7 @@ void __stdcall gos_SetRenderMaterialParameterFloat4(HGOSRENDERMATERIAL material,
 {
 	gosASSERT(material);
 	gosASSERT(v);
+	g_gos_renderer->flushBatch();
 	material->getShader()->setFloat4(name, v);
 }
 
@@ -2936,6 +3008,7 @@ void __stdcall gos_SetRenderMaterialParameterMat4(HGOSRENDERMATERIAL material, c
 {
 	gosASSERT(material);
 	gosASSERT(m);
+	g_gos_renderer->flushBatch();
 	material->getShader()->setMat4(name, m);
 }
 

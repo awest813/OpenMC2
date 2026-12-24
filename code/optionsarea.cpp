@@ -158,30 +158,33 @@ void OptionsXScreen::init(FitIniFile* file)
 	long xOffset = 0;
 	long yOffset = 0;
 
-	switch (Environment.screenWidth)
+	const int screenWidth = Environment.screenWidth;
+	const int screenHeight = Environment.screenHeight;
+	if (screenWidth == 640 && screenHeight == 480)
 	{
-	case 640:
 		xOffset = -80;
 		yOffset = -90;
-		break;
-
-	case 1024:
+	}
+	else if (screenWidth == 1024 && screenHeight == 768)
+	{
 		xOffset = 13;
 		yOffset = 54;
-		break;
-	
-	case 1280:
+	}
+	else if (screenWidth == 1280 && screenHeight == 1024)
+	{
 		xOffset = 240;
 		yOffset = 182;
-		break;
-	
-	case 1600:
+	}
+	else if (screenWidth == 1600 && screenHeight == 1200)
+	{
 		xOffset = 400;
 		yOffset = 270;
-		break;
-
-
-
+	}
+	else
+	{
+		// any other size: center the 800x600 screen
+		xOffset = (screenWidth - 800) / 2;
+		yOffset = (screenHeight - 600) / 2;
 	}
 
 	move( xOffset, yOffset );

@@ -94,7 +94,15 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
 void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
 {
     if(g_sdl_window) {
-        SDL_WarpMouseInWindow(g_sdl_window, (int)XPosition, (int)YPosition);
+        // the position is in the game's pixels, which are not the window's when the picture is scaled
+        int window_w = 0, window_h = 0;
+        SDL_GetWindowSize(g_sdl_window, &window_w, &window_h);
+        const presentation::Rect vp = presentation::compute_viewport(Environment.screenWidth, Environment.screenHeight,
+                Environment.drawableWidth, Environment.drawableHeight, Environment.stretchToWindow);
+        float x = 0.0f, y = 0.0f;
+        presentation::logical_to_window(XPosition, YPosition, Environment.screenWidth, Environment.screenHeight,
+                window_w, window_h, Environment.drawableWidth, Environment.drawableHeight, vp, &x, &y);
+        SDL_WarpMouseInWindow(g_sdl_window, (int)(x + 0.5f), (int)(y + 0.5f));
     }
 }
 

@@ -85,6 +85,11 @@ class Logistics
 
 		void setResultsHostLeftDlg( const char* pName );
 		
+		bool isActive (void)
+		{
+			return active;
+		}
+
 		void setLogisticsState (long state)
 		{
 			prevState = logisticsState;

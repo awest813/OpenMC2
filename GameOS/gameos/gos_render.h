@@ -11,6 +11,8 @@ typedef RenderContext*   RenderContextHandle;
 
 void set_verbose(bool is_verbose);
 
+// samples per pixel of windows created from now on, 0 = no anti-aliasing. A window gets fewer if the driver has no more
+void                set_multisampling       (int samples);
 RenderWindowHandle  create_window           (const char* pwinname, int width, int height, int wanted_bpp, int display_index);
 bool                resize_window           (RenderWindowHandle rw_handle, int width, int height);
 void                get_window_size         (RenderWindowHandle rw_handle, int* width, int* height);
