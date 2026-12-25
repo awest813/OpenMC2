@@ -217,8 +217,8 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 				radioHeap->Free(msgData);
 				return(NO_PLAY);
 			}
-			messagesFile[radioID]->readPacket(callsign,msgData->data[fragmentNum]);
-			msgData->dataSize[fragmentNum] = messageSize;
+			if (messagesFile[radioID]->readPacket(callsign,msgData->data[fragmentNum]))
+				msgData->dataSize[fragmentNum] = messageSize;		// otherwise it is skipped as damaged
 			fragmentNum++;
 		}
 	}
@@ -253,16 +253,16 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 			msgData->noise[0] = (MemoryPtr)radioHeap->Malloc(messageSize);
 			if (!msgData->noise[0])
 			{
+				for (long j=0;j<=fragmentNum;j++)
+					radioHeap->Free(msgData->data[j]);
 				radioHeap->Free(msgData);
-				if (fragmentNum > 0)
-					radioHeap->Free(msgData->data[0]);
 
 				return(NO_PLAY);
 			}
 		
             // sebi added failure handling
 			if(noiseFile->readPacket(msgData->noiseId,msgData->noise[0])) {
-				msgData->noiseSize[fragmentNum] = messageSize;
+				msgData->noiseSize[0] = messageSize;
 			} else {
 				radioHeap->Free(msgData->noise[0]);
 				msgData->noise[0] = (MemoryPtr)-1;

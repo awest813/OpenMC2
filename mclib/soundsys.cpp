@@ -232,114 +232,83 @@ long SoundSystem::init (const char *soundFileName)
 	return(NO_ERR);
 }
 
-//////////////////////////////////////////////////////////////////
-//
-// wave_ParseWaveMemory
-//   Parses a chunk of memory into the header and samples.
-//   This is done by looking for the "fmt " and "data"
-//   fields in the memory.
-//
-//////////////////////////////////////////////////////////////////
-bool wave_ParseWaveMemory(MemoryPtr lpChunkOfMemory, MC2_WAVEFORMATEX** lplpWaveHeader, MemoryPtr* lplpWaveSamples,DWORD *lpcbWaveSize)
+//---------------------------------------------------------------------------
+// Finds the "fmt " and "data" chunks of a wave file in memory. The sizes in the file are not trusted.
+static bool wave_ParseWaveMemory(MemoryPtr wave, unsigned long waveSize, MC2_WAVEFORMATEX* format, MemoryPtr* samples, DWORD* samplesSize)
 {
-    DWORD 	*pdw;
-    DWORD 	*pdwEnd;
-    DWORD   dwRiff;
-    DWORD   dwType;
-    DWORD   dwLength;
+	const unsigned long chunkHeader = 8;
+	bool gotFormat = false;
 
-    // Set defaults to NULL or zero
-    if (*lplpWaveHeader)
-        *lplpWaveHeader = NULL;
+	if (!wave || (waveSize < 12) || memcmp(wave,"RIFF",4) || memcmp(wave + 8,"WAVE",4))
+		return false;
 
-    if (*lplpWaveSamples)
-        *lplpWaveSamples = NULL;
+	unsigned long pos = 12;
+	while (pos + chunkHeader <= waveSize)
+	{
+		DWORD length;
+		memcpy(&length,wave + pos + 4,sizeof(length));
+		const MemoryPtr chunk = wave + pos + chunkHeader;
+		const unsigned long left = waveSize - pos - chunkHeader;
 
-    if (lpcbWaveSize)
-        *lpcbWaveSize = 0;
+		if (!gotFormat && (memcmp(wave + pos,"fmt ",4) == 0))
+		{
+			if ((length < sizeof(MC2_WAVEFORMATEX)) || (left < sizeof(MC2_WAVEFORMATEX)))
+				return false;
+			memcpy(format,chunk,sizeof(MC2_WAVEFORMATEX));
+			gotFormat = true;
+		}
+		else if (memcmp(wave + pos,"data",4) == 0)
+		{
+			*samples = chunk;
+			*samplesSize = (length < left) ? length : (DWORD)left;
+			return gotFormat && (*samplesSize > 0);
+		}
 
-    // Set up DWORD pointers to the start of the chunk
-    // of memory.
-    pdw = (DWORD *)lpChunkOfMemory;
+		if (length >= left)
+			break;
+		pos += chunkHeader + length + (length & 1);
+	}
 
-    // Get the type and length of the chunk of memory
-    dwRiff = *pdw++;
-    dwLength = *pdw++;
-    dwType = *pdw++;
+	return false;
+}
 
-    // Using the mmioFOURCC macro (part of Windows SDK), ensure
-    // that this is a RIFF WAVE chunk of memory
-    if (dwRiff != 0x46464952)
-      return FALSE;      // not even RIFF
+//---------------------------------------------------------------------------
+HGOSAUDIO SoundSystem::createWaveResource (MemoryPtr wave, unsigned long waveSize)
+{
+	HGOSAUDIO handle = NULL;
 
-    if (dwType != 0x45564157)
-      return FALSE;      // not a WAV
+	MC2_WAVEFORMATEX waveFormat;
+	MemoryPtr samples = NULL;
+	DWORD length = 0;
+	if (!wave_ParseWaveMemory(wave,waveSize,&waveFormat,&samples,&length) || (waveFormat.nChannels == 0))
+	{
+		SPEW(("AUDIO", "Damaged sound\n"));
+		return NULL;
+	}
 
-    // Find the pointer to the end of the chunk of memory
-    pdwEnd = (DWORD *)((BYTE *)pdw + dwLength-4);
+	//--------------------------------------------------------------------
+	// Hand GOS sound the data it needs to create the resource Handle
+	const int bitsPerSample = waveFormat.nBlockAlign / waveFormat.nChannels * 8;
+	if ((waveFormat.wFormatTag == 1) && ((bitsPerSample == 8) || (bitsPerSample == 16)))
+	{
+		gosAudio_Format soundFormat;
+		soundFormat.wFormatTag = 1;				//PCM
+		soundFormat.nChannels = waveFormat.nChannels;
+		soundFormat.nSamplesPerSec = waveFormat.nSamplesPerSec;
+		soundFormat.nAvgBytesPerSec = waveFormat.nAvgBytesPerSec;
+		soundFormat.nBlockAlign = waveFormat.nBlockAlign;
+		soundFormat.wBitsPerSample = bitsPerSample;
+		soundFormat.cbSize = 0;
 
-    // Run through the bytes looking for the tags
-    while (pdw < pdwEnd)
-      {
-      dwType   = *pdw++;
-      dwLength = *pdw++;
+		gosAudio_CreateResource(&handle,gosAudio_UserMemory, NULL, &soundFormat,samples,length);
+	}
+	else
+	{
+		// Not plain PCM, playing it as such would be noise.
+		gosAudio_CreateResource(&handle,gosAudio_UserMemoryDecode, NULL, NULL,wave,waveSize);
+	}
 
-      switch (dwType)
-        {
-        // Found the format part
-        case 0x20746d66:
-
-          if (*lplpWaveHeader == NULL)
-            {
-            if (dwLength < sizeof(MC2_WAVEFORMATEX))
-              return FALSE; // something's wrong! Not a WAV
-
-            // Set the lplpWaveHeader to point to this part of
-            // the memory chunk
-            *lplpWaveHeader = (MC2_WAVEFORMATEX*)pdw;
-
-            // Check to see if the other two items have been
-            // filled out yet (the bits and the size of the
-            // bits). If so, then this chunk of memory has
-            // been parsed out and we can exit
-            if ((!lplpWaveSamples || *lplpWaveSamples) &&
-                (!lpcbWaveSize || *lpcbWaveSize))
-              {
-              return TRUE;
-              }
-            }
-          break;
-
-        // Found the samples
-        case 0x61746164:
-
-          if ((lplpWaveSamples && !*lplpWaveSamples) ||
-              (lpcbWaveSize && !*lpcbWaveSize))
-            {
-            // Point the samples pointer to this part of the
-            // chunk of memory.
-            if (*lplpWaveSamples == NULL)
-				*lplpWaveSamples = (MemoryPtr)pdw;
-
-            // Set the size of the wave
-            if (lpcbWaveSize)    *lpcbWaveSize = dwLength;
-
-            // Make sure we have our header pointer set up.
-            // If we do, we can exit
-            if (lplpWaveHeader)
-              return TRUE;
-            }
-          break;
-
-        } // End case
-
-      // Move the pointer through the chunk of memory
-      pdw = (DWORD *)((BYTE *)pdw + ((dwLength+1)&~1));
-      }
-
-  // Failed! If we made it here, we did not get all the peices
-  // of the wave
-  return FALSE;
+	return handle;
 }
 
 //---------------------------------------------------------------------------
@@ -367,36 +336,8 @@ void SoundSystem::preloadSoundBite (long soundId)
 				return;
 		}
 		
-		soundDataFile->readPacket(soundId,thisSoundBite->biteData);
-		
-		//--------------------------------------------------------------------
-		// Hand GOS sound the data it needs to create the resource Handle
-		gosAudio_Format soundFormat;
-		soundFormat.wFormatTag = 1;				//PCM
-
-		MC2_WAVEFORMATEX *waveFormat = NULL;
-		MemoryPtr dataOffset = NULL;
-		DWORD length = 0;
-		DWORD bitsPerSec = 0;
-		wave_ParseWaveMemory(thisSoundBite->biteData,&waveFormat,&dataOffset,&length);
-	   
-		if (waveFormat && dataOffset)
-		{
-			bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-
-			soundFormat.nChannels = waveFormat->nChannels;
-			soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-			soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-			soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-			soundFormat.wBitsPerSample = bitsPerSec;
-			soundFormat.cbSize = 0;
-
-			gosAudio_CreateResource(&thisSoundBite->resourceHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-		}
-		else
-		{
-			thisSoundBite->resourceHandle = 0;
-		}
+		if (soundDataFile->readPacket(soundId,thisSoundBite->biteData))
+			thisSoundBite->resourceHandle = createWaveResource(thisSoundBite->biteData,packetSize);
 	}
 }
 
@@ -415,6 +356,7 @@ void SoundSystem::update (void)
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, (digitalMasterVolume * vol * SFXVolume));
 			channelSampleId[ourChannel] = isRaining;
 			channelInUse[ourChannel] = TRUE;
+			fadeDown[ourChannel] = FALSE;
 				
 			if (sounds[isRaining].biteData)
 			{
@@ -472,7 +414,7 @@ void SoundSystem::update (void)
 		}
 				
 		sampleStatus = gosAudio_GetChannelPlayMode(STREAM3CHANNEL);
-		if (stream3Active && sampleStatus != gosAudio_PlayOnce)
+		if (stream3Active && (sampleStatus != gosAudio_PlayOnce) && (sampleStatus != gosAudio_Pause))
 		{
 			gosAudio_DestroyResource(&stream3Handle);
 			stream3Handle = 0;
@@ -491,13 +433,13 @@ void SoundSystem::update (void)
 	if (stream1Handle && !stream1Active)
 	{
 		stream1Active = true;
-		gosAudio_SetChannelPlayMode( STREAM1CHANNEL, digitalMusicLoopFlags[currentMusicId] ? gosAudio_Loop : gosAudio_PlayOnce);
+		gosAudio_SetChannelPlayMode( STREAM1CHANNEL, digitalMusicLoopFlags[stream1Id] ? gosAudio_Loop : gosAudio_PlayOnce);
 	}
 
 	if (stream2Handle && !stream2Active)
 	{
 		stream2Active = true;
-		gosAudio_SetChannelPlayMode( STREAM2CHANNEL, digitalMusicLoopFlags[currentMusicId] ? gosAudio_Loop : gosAudio_PlayOnce);
+		gosAudio_SetChannelPlayMode( STREAM2CHANNEL, digitalMusicLoopFlags[stream2Id] ? gosAudio_Loop : gosAudio_PlayOnce);
 	}
 
  	if (useMusic && (stream1Active || stream2Active))
@@ -519,14 +461,7 @@ void SoundSystem::update (void)
 				}
 				else
 				{
-					float volLevel = fabs(stream1Time) / streamFadeDownTime;
-					if (volLevel < 0.0)
-						volLevel = 0.0;
-
-					if (volLevel > 1.0)
-						volLevel = 1.0;
-
-					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, digitalMasterVolume * volLevel * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, getStreamVolume(stream1Id,stream1Time));
 				}
 			}
 			else if (stream1Time > 0.0)
@@ -537,19 +472,11 @@ void SoundSystem::update (void)
 				if (stream1Time <= 0.0)
 				{
 					stream1Time = 0.0;
-					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, digitalMasterVolume * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, getStreamVolume(stream1Id,stream1Time));
 				}
 				else
 				{
-					float volLevel = (streamFadeDownTime - fabs(stream1Time)) / streamFadeDownTime;
-					
-					if (volLevel < 0.0)
-						volLevel = 0.0;
-
-					if (volLevel > 1.0)
-						volLevel = 1.0;
-
-					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, digitalMasterVolume * volLevel * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, getStreamVolume(stream1Id,stream1Time));
 				}
 			}
 		}
@@ -571,15 +498,7 @@ void SoundSystem::update (void)
 				}
 				else
 				{
-					float volLevel = fabs(stream2Time) / streamFadeDownTime;
-
-					if (volLevel < 0.0)
-						volLevel = 0.0;
-
-					if (volLevel > 1.0)
-						volLevel = 1.0;
-
-					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, digitalMasterVolume * volLevel * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, getStreamVolume(stream2Id,stream2Time));
 				}
 			}
 			else if (stream2Time > 0.0)
@@ -590,19 +509,11 @@ void SoundSystem::update (void)
 				if (stream2Time <= 0.0)
 				{
 					stream2Time = 0.0;
-					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, digitalMasterVolume * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, getStreamVolume(stream2Id,stream2Time));
 				}
 				else
 				{
-					float volLevel = (streamFadeDownTime - fabs(stream2Time)) / streamFadeDownTime;
-
-					if (volLevel < 0.0)
-						volLevel = 0.0;
-
-					if (volLevel > 1.0)
-						volLevel = 1.0;
-
-					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, digitalMasterVolume * volLevel * musicVolume * digitalMusicVolume[currentMusicId]);
+					gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, getStreamVolume(stream2Id,stream2Time));
 				}
 			}
 		}
@@ -638,7 +549,8 @@ void SoundSystem::update (void)
 		for (long i=0;i<MAX_DIGITAL_SAMPLES;i++)
 		{
 			gosAudio_PlayMode sampleStatus = gosAudio_GetChannelPlayMode(i);
-			if (sampleStatus == gosAudio_PlayOnce)
+			// The rain is a loop. It never faded away when only sounds played once were looked at here.
+			if ((sampleStatus == gosAudio_PlayOnce) || (sampleStatus == gosAudio_Loop))
 			{
 				if (fadeDown[i])
 				{
@@ -670,6 +582,56 @@ void SoundSystem::update (void)
 }
 
 //---------------------------------------------------------------------------
+// How loud a tune is at this point of its fade (see startFadeDown for the time).
+float SoundSystem::getStreamVolume (long musicId, float fadeTime)
+{
+	float volLevel = 1.0f;
+	if ((fadeTime != 0.0f) && (streamFadeDownTime > 0.0f))
+	{
+		volLevel = fabs(fadeTime) / streamFadeDownTime;
+		if (volLevel > 1.0f)
+			volLevel = 1.0f;
+
+		if (fadeTime > 0.0f)
+			volLevel = 1.0f - volLevel;
+	}
+
+	// During a cross fade the old tune keeps its own volume.
+	return digitalMasterVolume * volLevel * musicVolume * digitalMusicVolume[musicId];
+}
+
+//---------------------------------------------------------------------------
+// The time of a stream is what is left of its fade: above zero while it gets louder, below zero while
+// it gets quieter. Returns the time to fade down from where the stream is now, without a jump.
+float SoundSystem::startFadeDown (float fadeTime)
+{
+	if (fadeTime < 0.0f)
+		return fadeTime;			//Already on its way.
+
+	// Zero would mean it is not fading, and the stream would never end.
+	fadeTime -= streamFadeDownTime;
+	return (fadeTime < -0.001f) ? fadeTime : -0.001f;
+}
+
+//---------------------------------------------------------------------------
+void SoundSystem::updateMusicVolume (void)
+{
+	if (stream1Handle)
+		gosAudio_SetChannelSlider(STREAM1CHANNEL, gosAudio_Volume, getStreamVolume(stream1Id,stream1Time));
+	if (stream2Handle)
+		gosAudio_SetChannelSlider(STREAM2CHANNEL, gosAudio_Volume, getStreamVolume(stream2Id,stream2Time));
+}
+
+//---------------------------------------------------------------------------
+// The sound system opens streamed files itself, so they have to be on disk (in whatever case).
+bool SoundSystem::findStreamFile (const char *streamName, char *path, long pathSize)
+{
+	FullPathFileName digitalStream;
+	digitalStream.init(soundPath,streamName,".wav");
+	return resolvePathCase((const char *)digitalStream,path,pathSize);
+}
+
+//---------------------------------------------------------------------------
 long SoundSystem::playDigitalMusic (long musicId)
 {
 	//-------------------------------------------------------------------
@@ -686,13 +648,12 @@ long SoundSystem::playDigitalMusic (long musicId)
 				//---------------------------------------------------------------------------------------------
 				// Just start tune.  No fade necessary.  Set fadeTime to 0.0 to tell update to leave it alone.
 				// Use Stream1 by default.
-				FullPathFileName digitalStream;
-				digitalStream.init(soundPath,digitalMusicIds[musicId],".wav");
+				char digitalStream[1024];
 
 				//---------------------------------------------
 				// Gotta check if music file is there
 				// new sound system can't handle it if its not.
-				if (fileExists(digitalStream))
+				if (findStreamFile(digitalMusicIds[musicId],digitalStream,sizeof(digitalStream)))
 				{
 					if (!stream1Active && !stream2Active)
 					{
@@ -702,7 +663,7 @@ long SoundSystem::playDigitalMusic (long musicId)
 							stream1Handle = 0;
 						}
 							
-						gosAudio_CreateResource(&stream1Handle, gosAudio_StreamedFile, (const char *) digitalStream);
+						gosAudio_CreateResource(&stream1Handle, gosAudio_StreamedFile, digitalStream);
 						
 						stream1Time = streamFadeDownTime;
 						
@@ -721,13 +682,10 @@ long SoundSystem::playDigitalMusic (long musicId)
 							stream2Handle = 0;
 						}
 							
-						gosAudio_CreateResource( &stream2Handle, gosAudio_StreamedFile, (const char *) digitalStream );
+						gosAudio_CreateResource( &stream2Handle, gosAudio_StreamedFile, digitalStream );
 						
 						//Need to check if stream1 ever got all the way faded up!
-						if (stream1Time > 0.0f)
-							stream1Time = -stream1Time;
-						else
-							stream1Time = -streamFadeDownTime;
+						stream1Time = startFadeDown(stream1Time);
 
 						stream2Time = streamFadeDownTime;
 						
@@ -746,15 +704,12 @@ long SoundSystem::playDigitalMusic (long musicId)
 							stream1Handle = 0;
 						}
 							
-						gosAudio_CreateResource(&stream1Handle, gosAudio_StreamedFile, (const char *) digitalStream);
+						gosAudio_CreateResource(&stream1Handle, gosAudio_StreamedFile, digitalStream);
 						
 						stream1Time = streamFadeDownTime;
 
 						//Need to check if stream2 ever got all the way faded up!
-						if (stream2Time > 0.0f)
-							stream2Time = -stream2Time;
-						else
-							stream2Time = -streamFadeDownTime;
+						stream2Time = startFadeDown(stream2Time);
 
 						gosAudio_SetChannelSlider( STREAM1CHANNEL, gosAudio_Volume, 0.0f );
 						gosAudio_SetChannelSlider( STREAM1CHANNEL, gosAudio_Panning,0.0f );
@@ -788,13 +743,12 @@ long SoundSystem::playDigitalStream (const char *streamName)
 		//---------------------------------------------------------------------------------------------
 		// Just start tune.  No fade necessary.  Set fadeTime to 0.0 to tell update to leave it alone.
 		// Use Stream1 by default.
-		FullPathFileName digitalStream;
-		digitalStream.init(soundPath,actualName,".wav");
+		char digitalStream[1024];
 
 		//---------------------------------------------
 		// Gotta check if music file is there
 		// new sound system can't handle it if its not.
-		if (fileExists(digitalStream))
+		if (findStreamFile(actualName,digitalStream,sizeof(digitalStream)))
 		{
 			if (!stream3Active)
 			{
@@ -804,9 +758,11 @@ long SoundSystem::playDigitalStream (const char *streamName)
 					stream3Handle = 0;
 				}
 						
-				gosAudio_CreateResource(&stream3Handle, gosAudio_StreamedFile, (const char *) digitalStream);
+				gosAudio_CreateResource(&stream3Handle, gosAudio_StreamedFile, digitalStream);
 				
 				stream3Active = false;
+				if (!stream3Handle)
+					return(-1);			//A movie then uses its own sound track.
 				
 				gosAudio_AssignResourceToChannel( STREAM3CHANNEL, stream3Handle );
 				gosAudio_SetChannelSlider( STREAM3CHANNEL,gosAudio_Volume, digitalMasterVolume * bettyVolume );
@@ -849,32 +805,20 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 			return(-1);
 			
 		long bettySize = bettyDataFile->getPacketSize();
+		if (bettySize <= 0)
+			return(-1);
 		bettySoundBite = (MemoryPtr)soundHeap->Malloc(bettySize);
 		gosASSERT(bettySoundBite != NULL);
 		
-		bettyDataFile->readPacket(bettySampleId,bettySoundBite);
-		
-		//--------------------------------------------------------------------
-		// Hand GOS sound the data it needs to create the resource Handle
-		gosAudio_Format soundFormat;
-		soundFormat.wFormatTag = 1;				//PCM
-		
-		MC2_WAVEFORMATEX *waveFormat = NULL;
-		MemoryPtr dataOffset = NULL;
-		DWORD length = 0;
-		DWORD bitsPerSec = 0;
-		wave_ParseWaveMemory(bettySoundBite,&waveFormat,&dataOffset,&length);
-		
-		bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
+		if (bettyDataFile->readPacket(bettySampleId,bettySoundBite))
+			bettyHandle = createWaveResource(bettySoundBite,bettySize);
+		if (!bettyHandle)
+		{
+			soundHeap->Free(bettySoundBite);
+			bettySoundBite = NULL;
+			return(-1);
+		}
 
-		soundFormat.nChannels = waveFormat->nChannels;
-		soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-		soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-		soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-		soundFormat.wBitsPerSample = bitsPerSec;
-		soundFormat.cbSize = 0;
-
-		gosAudio_CreateResource(&bettyHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
 		gosAudio_AssignResourceToChannel( ourChannel, bettyHandle );
 		gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
 			
@@ -902,53 +846,32 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, const char* 
 			playDigitalStream(fileName);
 			return (STREAM3CHANNEL);
 		}
-		else 
+
+		gosAudio_SetChannelSlider( ourChannel, gosAudio_Panning, 0.0f );
+		float vol = 1.0;
+		gosAudio_SetChannelSlider( ourChannel, gosAudio_Volume, digitalMasterVolume * vol * bettyVolume );
+		lastSupportId = supportSampleId;
+		channelInUse[ourChannel] = TRUE;
+
+		long result = supportDataFile->seekPacket(supportSampleId);
+		if (result != NO_ERR)
+			return(-1);
+		long supportSize = supportDataFile->getPacketSize();
+		if (supportSize <= 0)
+			return(-1);      //Sound Bite does NOT exist!! 
+
+		supportSoundBite = (MemoryPtr)soundHeap->Malloc(supportSize);
+		gosASSERT(supportSoundBite != NULL);
+		
+		if (supportDataFile->readPacket(supportSampleId,supportSoundBite))
+			supportHandle = createWaveResource(supportSoundBite,supportSize);
+		if (!supportHandle)
 		{
-	
-			gosAudio_SetChannelSlider( ourChannel, gosAudio_Panning, 0.0f );
-			float vol = 1.0;
-			gosAudio_SetChannelSlider( ourChannel, gosAudio_Volume, digitalMasterVolume * vol * bettyVolume );
-			lastSupportId = supportSampleId;
-			channelInUse[ourChannel] = TRUE;
-
-			long result = supportDataFile->seekPacket(supportSampleId);
-			if (result != NO_ERR)
-				return(-1);
-			long supportSize = supportDataFile->getPacketSize();
-			if (supportSize > 0)
-			{
-				supportSoundBite = (MemoryPtr)soundHeap->Malloc(supportSize);
-				gosASSERT(supportSoundBite != NULL);
-			}
-			else
-			{
-				return -1;      //Sound Bite does NOT exist!! 
-			}
-			
-			supportDataFile->readPacket(supportSampleId,supportSoundBite);
+			soundHeap->Free(supportSoundBite);
+			supportSoundBite = NULL;
+			return(-1);
 		}
-		
-		//--------------------------------------------------------------------
-		// Hand GOS sound the data it needs to create the resource Handle
-		gosAudio_Format soundFormat;
-		soundFormat.wFormatTag = 1;				//PCM
-		
-		MC2_WAVEFORMATEX *waveFormat = NULL;
-		MemoryPtr dataOffset = NULL;
-		DWORD length = 0;
-		DWORD bitsPerSec = 0;
-		wave_ParseWaveMemory(supportSoundBite,&waveFormat,&dataOffset,&length);
-		
-		bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
 
-		soundFormat.nChannels = waveFormat->nChannels;
-		soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-		soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-		soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-		soundFormat.wBitsPerSample = bitsPerSec;
-		soundFormat.cbSize = 0;
-
-		gosAudio_CreateResource(&supportHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
 		gosAudio_AssignResourceToChannel( ourChannel, supportHandle );
 		gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
 			
@@ -1029,10 +952,12 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, Stuff::Vector3D pos
 		{
 			float distanceVolume = 1.0f;
 			float panVolume = 0.0f;
-			if (eye && (pos.z != -9999.0f))
+			Stuff::Vector3D listener;
+			float listenerRotation = 0.0f;
+			if ((pos.z != -9999.0f) && getListener(listener,listenerRotation))
 			{
 				Stuff::Vector3D distance;
-				distance.Subtract(eye->getPosition(),pos);
+				distance.Subtract(listener,pos);
 				float dist = distance.GetApproximateLength();
 				if (dist < FALLOFF_DISTANCE)
 					distanceVolume = (FALLOFF_DISTANCE - dist) / FALLOFF_DISTANCE;
@@ -1040,7 +965,7 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, Stuff::Vector3D pos
 					return -1;		//Do not play sound.  TOO far away!!
 
 				//Figure out where in stereo field to play.
-				panVolume = stereoPan(distance,eye->getRotation().y,FALLOFF_DISTANCE * 0.5f);
+				panVolume = stereoPan(distance,listenerRotation,FALLOFF_DISTANCE * 0.5f);
 			}
 
 			float vol = sounds[sampleId].volume * distanceVolume;
@@ -1122,6 +1047,13 @@ void SoundSystem::stopSupportSample (void)
 }
 
 //---------------------------------------------------------------------------
+void SoundSystem::pauseSupportSample (bool pauseState)
+{
+	if (stream3Handle)
+		gosAudio_SetChannelPlayMode(STREAM3CHANNEL, pauseState ? gosAudio_Pause : gosAudio_Continue);
+}
+
+//---------------------------------------------------------------------------
 void SoundSystem::stopBettySample (void)
 {
 	if (bettyHandle)
@@ -1144,6 +1076,8 @@ void SoundSystem::setDigitalMasterVolume (byte volume)
 	{
 		DigitalMasterVolume = volume;
 		digitalMasterVolume = float(DigitalMasterVolume) / 256.0f;
+		updateMusicVolume();
+		updateRainVolume();
 	}
 }
 
@@ -1165,7 +1099,16 @@ void SoundSystem::setSFXVolume(unsigned char volume)
 	{
 		sfxVolume = volume;
 		SFXVolume = float(sfxVolume) / 256.0f;
+		updateRainVolume();
 	}
+}
+
+//---------------------------------------------------------------------------
+// The rain plays as long as it rains, unlike the other effects.
+void SoundSystem::updateRainVolume (void)
+{
+	if (sounds && oldRaining && (oldRaining < numSoundBites) && !fadeDown[FIRE_CHANNEL])
+		gosAudio_SetChannelSlider(FIRE_CHANNEL, gosAudio_Volume, digitalMasterVolume * sounds[oldRaining].volume * SFXVolume);
 }
 
 //---------------------------------------------------------------------------
@@ -1207,17 +1150,7 @@ void SoundSystem::setMusicVolume(unsigned char volume)
 	{
 		MusicVolume = volume;
 		musicVolume = float(MusicVolume) / 256.0f;
-		if (useMusic)
-		{
-			if (stream1Active && stream1Handle)
-			{
-				gosAudio_SetChannelSlider( STREAM1CHANNEL,gosAudio_Volume, (digitalMasterVolume * musicVolume) );
-			}
-			if (stream2Active && stream2Handle)
-			{
-				gosAudio_SetChannelSlider( STREAM2CHANNEL,gosAudio_Volume, (digitalMasterVolume * musicVolume) );
-			}
-		}
+		updateMusicVolume();
 	}
 }
 

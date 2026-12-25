@@ -58,6 +58,9 @@ class MC2Movie
             vdecl_ = 0;
             audio_res_ = 0;
             b_decode_audio_from_movie_ = false;
+            pimpl = NULL;
+            cur_movie_time_ = 0;
+            bPaused = false;
 			b_got_any_frame = false;
 		}
 
@@ -132,6 +135,8 @@ class MC2Movie
         vec4 texture_crop_size_;
 
         HGOSSTREAMEDAUDIO audio_res_;
+        void createAudioStream();
+        void updateAudioVolume();
         bool b_decode_audio_from_movie_;
 
         bool bPaused;

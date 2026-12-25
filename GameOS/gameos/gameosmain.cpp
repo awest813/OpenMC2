@@ -28,7 +28,6 @@ extern bool gos_RenderGetEnableDebugDrawCalls();
 extern bool gosExitGameOS();
 
 extern bool gos_CreateAudio();
-extern void gos_UpdateAudio();
 extern void gos_DestroyAudio();
 
 static bool g_exit = false;
@@ -271,8 +270,6 @@ int main(int argc, char** argv)
 
         win = gos_GetWindow();
         ctx = gos_GetRenderContext();
-
-        gos_UpdateAudio();
 
         graphics::make_current_context(ctx);
         if(Environment.swapInterval != applied_swap_interval) {

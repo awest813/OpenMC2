@@ -698,6 +698,8 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO * hgosaudio, const char * iden
 HGOSSTREAMEDAUDIO __stdcall gosAudio_CreateStreamedResource(const gosAudio_Format* ga_wf);
 void __stdcall gosAudio_DestroyStreamedResource( HGOSSTREAMEDAUDIO* hgosaudio );
 void __stdcall gosAudio_EnqueueSamples(HGOSSTREAMEDAUDIO hgosaudio, void* buf, int bytes);
+// 0.0 = silence, 1.0 = as recorded
+void __stdcall gosAudio_SetStreamedVolume(HGOSSTREAMEDAUDIO hgosaudio, float volume);
 
 //////////////////////////////////////////////////////////////////////////////////
 // Destroy a resource; any sounds currently playing using the ResourceID will be

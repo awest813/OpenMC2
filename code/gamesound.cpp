@@ -26,8 +26,6 @@
 //---------------------------------------------------------------------------
 GameSoundSystem *soundSystem = NULL;
 
-extern bool wave_ParseWaveMemory(MemoryPtr lpChunkOfMemory, MC2_WAVEFORMATEX** lplpWaveHeader, MemoryPtr* lplpWaveSamples,DWORD *lpcbWaveSize);
-
 bool friendlyDestroyed = false;
 bool enemyDestroyed = false;
 extern bool GeneralAlarm;
@@ -42,7 +40,8 @@ void GameSoundSystem::purgeSoundSystem (void)
 	messagesInQueue = 0;
 	currentFragment = 0;
 	playingNoise = false;
-	radioHandle = NULL;
+	if (radioHandle)
+		gosAudio_DestroyResource(&radioHandle);
 	//------------------------------------------------------------
 	// dump the Radio Message Queue.
 	messagesInQueue = 0;
@@ -253,20 +252,20 @@ long i;
 			break;
 
 		if (queue[i]->priority > msgData->priority)	// if this messages priority higher (a lower number: 1 is top priority)
-		{											// push things down to make room.
-			for (long j=MAX_QUEUED_MESSAGES-1;j>i;j--)
-			{
-				queue[j] = queue[j-1];
-			}
 			break;
-		}
 	}
 	
 	if (i == MAX_QUEUED_MESSAGES)
 		return(-1);
 
+	// The last message goes when the queue is full. This has to happen before the others are pushed down:
+	// afterwards it was already overwritten (and leaked), and the message before it was dropped instead.
 	if (queue[MAX_QUEUED_MESSAGES-1])
 		removeQueuedMessage(MAX_QUEUED_MESSAGES-1);
+
+	// push things down to make room.
+	for (long j=MAX_QUEUED_MESSAGES-1;j>i;j--)
+		queue[j] = queue[j-1];
 
 	queue[i] = msgData;
 
@@ -291,6 +290,31 @@ long i;
 #endif
 
 	return NO_ERR;
+}
+
+//---------------------------------------------------------------------------
+bool GameSoundSystem::getListener (Stuff::Vector3D &position, float &rotation)
+{
+	if (!eye)
+		return false;
+
+	position = eye->getPosition();
+	rotation = eye->getRotation().y;
+	return true;
+}
+
+//---------------------------------------------------------------------------
+void GameSoundSystem::playRadioWave (MemoryPtr wave, unsigned long waveSize)
+{
+	radioHandle = createWaveResource(wave,waveSize);
+
+	if (isChannelPlaying(BETTY_CHANNEL))
+		gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
+	else
+		gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
+
+	gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
+	gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
 }
 
 //---------------------------------------------------------------------------
@@ -327,35 +351,7 @@ void GameSoundSystem::update (void)
 					
 				if (currentMessage->data[currentFragment])
 				{
-					//--------------------------------------------------------------------
-					// Hand GOS sound the data it needs to create the resource Handle
-					gosAudio_Format soundFormat;
-					soundFormat.wFormatTag = 1;				//PCM
-		
-					MC2_WAVEFORMATEX *waveFormat = NULL;
-					MemoryPtr dataOffset = NULL;
-					DWORD length = 0;
-					DWORD bitsPerSec = 0;
-					wave_ParseWaveMemory(currentMessage->data[currentFragment],&waveFormat,&dataOffset,&length);
-					
-					bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-			
-					soundFormat.nChannels = waveFormat->nChannels;
-					soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-					soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-					soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-					soundFormat.wBitsPerSample = bitsPerSec;
-					soundFormat.cbSize = 0;
-
-					gosAudio_CreateResource(&radioHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-					
-					if (isChannelPlaying(BETTY_CHANNEL))
-						gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
-					else
-						gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
-
-					gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
-					gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
+					playRadioWave(currentMessage->data[currentFragment],currentMessage->dataSize[currentFragment]);
 					
 					if (currentMessage->pilot)
 						currentMessage->pilot->setMessagePlaying();
@@ -373,35 +369,7 @@ void GameSoundSystem::update (void)
                     // and somehow just plays 2 times main radio message
 					if(currentMessage->noise[currentFragment] != (MemoryPtr)-1) {
 
-					//--------------------------------------------------------------------
-					// Hand GOS sound the data it needs to create the resource Handle
-					gosAudio_Format soundFormat;
-					soundFormat.wFormatTag = 1;				//PCM
-		
-					MC2_WAVEFORMATEX *waveFormat = NULL;
-					MemoryPtr dataOffset = NULL;
-					DWORD length = 0;
-					DWORD bitsPerSec = 0;
-					wave_ParseWaveMemory(currentMessage->noise[currentFragment],&waveFormat,&dataOffset,&length);
-					
-					bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-			
-					soundFormat.nChannels = waveFormat->nChannels;
-					soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-					soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-					soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-					soundFormat.wBitsPerSample = bitsPerSec;
-					soundFormat.cbSize = 0;
-
-					gosAudio_CreateResource(&radioHandle, gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-					
-					if (isChannelPlaying(BETTY_CHANNEL))
-						gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
-					else
-						gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
-
-					gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
-					gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
+					playRadioWave(currentMessage->noise[currentFragment],currentMessage->noiseSize[currentFragment]);
 					
 					}
 					if (currentMessage->pilot)
@@ -413,35 +381,7 @@ void GameSoundSystem::update (void)
 					playingNoise = FALSE;
 					if (currentMessage->data[currentFragment])
 					{
-						//--------------------------------------------------------------------
-						// Hand GOS sound the data it needs to create the resource Handle
-						gosAudio_Format soundFormat;
-						soundFormat.wFormatTag = 1;				//PCM
-			
-						MC2_WAVEFORMATEX *waveFormat = NULL;
-						MemoryPtr dataOffset = NULL;
-						DWORD length = 0;
-						DWORD bitsPerSec = 0;
-						wave_ParseWaveMemory(currentMessage->data[currentFragment],&waveFormat,&dataOffset,&length);
-						
-						bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-				
-						soundFormat.nChannels = waveFormat->nChannels;
-						soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-						soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-						soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-						soundFormat.wBitsPerSample = bitsPerSec;
-						soundFormat.cbSize = 0;
-
-						gosAudio_CreateResource(&radioHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-								
-						if (isChannelPlaying(BETTY_CHANNEL))
-							gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
-						else
-							gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
-
-						gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
-						gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
+						playRadioWave(currentMessage->data[currentFragment],currentMessage->dataSize[currentFragment]);
 						
 						if (currentMessage->pilot)
 							currentMessage->pilot->setMessagePlaying();
@@ -483,7 +423,7 @@ void GameSoundSystem::update (void)
 		currentFragment = 0;
 		moveFromQueueToPlaying();
 
-		if (!currentMessage && !messagesInQueue)		//It is now possible for ALL remaining messages to go away because the pilot/mech died!
+		if (!currentMessage)		//It is now possible for ALL remaining messages to go away because the pilot/mech died!
 			return;
 
 #ifndef VIEWER
@@ -500,35 +440,7 @@ void GameSoundSystem::update (void)
             // sebi: TEMP AND UGLY! have to make it because noise sample fails to load and then game logic goes belly up
             // and somehow just plays 2 times main radio message
             if(currentMessage->noise[currentFragment] != (MemoryPtr)-1) {
-			//--------------------------------------------------------------------
-			// Hand GOS sound the data it needs to create the resource Handle
-			gosAudio_Format soundFormat;
-			soundFormat.wFormatTag = 1;				//PCM
-
-			MC2_WAVEFORMATEX *waveFormat = NULL;
-			MemoryPtr dataOffset = NULL;
-			DWORD length = 0;
-			DWORD bitsPerSec = 0;
-			wave_ParseWaveMemory(currentMessage->noise[currentFragment],&waveFormat,&dataOffset,&length);
-			
-			bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-	
-			soundFormat.nChannels = waveFormat->nChannels;
-			soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-			soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-			soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-			soundFormat.wBitsPerSample = bitsPerSec;
-			soundFormat.cbSize = 0;
-
-			gosAudio_CreateResource(&radioHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-				
-			if (isChannelPlaying(BETTY_CHANNEL))
-				gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
-			else
-				gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
-
-			gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
-			gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
+			playRadioWave(currentMessage->noise[currentFragment],currentMessage->noiseSize[currentFragment]);
 			
             }
 
@@ -541,35 +453,7 @@ void GameSoundSystem::update (void)
 			playingNoise = FALSE;
 			if (currentMessage->data[currentFragment])
 			{
-				//--------------------------------------------------------------------
-				// Hand GOS sound the data it needs to create the resource Handle
-				gosAudio_Format soundFormat;
-				soundFormat.wFormatTag = 1;				//PCM
-	
-				MC2_WAVEFORMATEX *waveFormat = NULL;
-				MemoryPtr dataOffset = NULL;
-				DWORD length = 0;
-				DWORD bitsPerSec = 0;
-				wave_ParseWaveMemory(currentMessage->data[currentFragment],&waveFormat,&dataOffset,&length);
-				
-				bitsPerSec = waveFormat->nBlockAlign / waveFormat->nChannels * 8;
-		
-				soundFormat.nChannels = waveFormat->nChannels;
-				soundFormat.nSamplesPerSec = waveFormat->nSamplesPerSec;
-				soundFormat.nAvgBytesPerSec = waveFormat->nAvgBytesPerSec;
-				soundFormat.nBlockAlign = waveFormat->nBlockAlign;
-				soundFormat.wBitsPerSample = bitsPerSec;
-				soundFormat.cbSize = 0;
-
-				gosAudio_CreateResource(&radioHandle,gosAudio_UserMemory, NULL, &soundFormat,dataOffset,length);
-					
-				if (isChannelPlaying(BETTY_CHANNEL))
-					gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume * 0.5f);
-				else
-					gosAudio_SetChannelSlider(RADIO_CHANNEL, gosAudio_Volume, SoundSystem::digitalMasterVolume * radioVolume);
-
-				gosAudio_AssignResourceToChannel(RADIO_CHANNEL, radioHandle);
-				gosAudio_SetChannelPlayMode(RADIO_CHANNEL,gosAudio_PlayOnce);
+				playRadioWave(currentMessage->data[currentFragment],currentMessage->dataSize[currentFragment]);
 				
 				if (currentMessage->pilot)
 					currentMessage->pilot->setMessagePlaying();

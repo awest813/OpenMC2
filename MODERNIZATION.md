@@ -76,7 +76,10 @@ The plan below fixes these in that order, so that the project always stays shipp
 | **Phase 4** | |
 | Stereo panning | ✅ The game always computed where a sound is in the stereo field, but the port ignored it. Sounds that are not panned are unchanged. Also fixes the original's formula, which was only right with the camera rotation at 0 or 180 (centred at 45, sides swapped at 90) |
 | Text entry | ✅ Characters come from the keyboard layout (`SDL_TEXTINPUT`): other layouts, Caps Lock, AltGr, the numeric keypad. ASCII only, as the game's strings are 8 bit; no IME. The US table remains as fallback, with Shift+6 and the missing keys fixed |
-| 48 kHz output · streaming · gamepad · key rebinding | ⏳ Not started |
+| Audio streaming | ✅ Music and speech files are read while they play instead of being loaded whole. Movie sound goes through the same output device (it had a second one with four times the delay), follows the master volume and has its own queue. The resampler for both is our own (`utils/audio_resampler.h`): `SDL_AudioStream` clicked between blocks and dropped 20-50 ms at the end |
+| Audio output format | ✅ The device could open at another rate or number of speakers than asked for (usual on Windows), and every sound would have played at the wrong speed. SDL converts now |
+| Sound system audit | ✅ Rain never stopped once it had started. Music jumped in volume when a tune changed during a fade or the volume was set; each tune keeps its own volume now. Master, music and effects volume also reach what is already playing. A full radio queue lost two messages, leaked one and could crash the next update. Damaged sounds are left out instead of read past their end. Pausing or restarting a movie does the same to its speech. Not heard with the real data yet |
+| Gamepad · key rebinding | ⏳ Not started |
 | **Phase 5** | |
 | Packages | ✅ CI makes an AppImage (x64, arm64) and a Windows zip with all libraries, and starts both; version tags publish them as a release. The program finds its shaders and resource library next to itself and the game data in the current directory, next to the package or in `MC2_DATA_DIR` |
 | Writable files in the user directory · case-insensitive paths | ✅ `options.cfg`/`orgprefs.cfg` moved next to the save games in the user data directory (copied from the install directory on first start); smoke test checks nothing is written to the install directory. `File::open`/`create` find paths whose case differs on disk (`resolvePathCase`), which also fixes saves/settings for home directories with capitals and player-named saves with capitals. User directory created 0755 (was missing `o+x`, `.registry` dir missing `u+x`). Kept the existing `~/.mechcommander2` location rather than `SDL_GetPrefPath`, so existing saves stay where they are |
@@ -168,6 +171,8 @@ Other build-system issues:
   DWORD, which is UB after ~49 days of uptime (`platform_mmsystem.cpp:14`). On Windows, `ticks2ms` returns `1000*ticks` (`utils/timing.cpp:64`).
 
 ### 2.4 Audio (SDL2_mixer)
+
+(As found at the start, all fixed since. The game does not use frequency or 3D audio.)
 
 - Output is 22050 Hz / S16 / stereo / 1024 frames (`gameos_sound.cpp:176,329`).
 - `MAX_VOLUME = 254`, but `MIX_MAX_VOLUME` is 128, so every volume ≥ 0.5 saturates (`:9,629`).

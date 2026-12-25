@@ -102,7 +102,8 @@ void app_on_video(plm_t *mpeg, plm_frame_t *frame, void *user) {
 
 void app_on_audio(plm_t *mpeg, plm_samples_t *samples, void *user) {
 	MC2Movie *self = (MC2Movie*)user;
-    (void)self;
+	if (!self->audio_res_)	// no sound device
+		return;
 
 	int size = sizeof(float) * samples->count * 2;
     //printf("decoded: %d bytes\n", size);
@@ -159,6 +160,7 @@ void MC2Movie::init (const char *MC2Name, RECT mRect, bool useWaveFile)
 
 
     pimpl = (MoviePlayerImpl*)gos_Malloc(sizeof(MoviePlayerImpl));
+    pimpl->plm = NULL;
     char buf[1024];
     sprintf(buf, "./data/movies/%s.mpg", MOVIEName);
     plm_t* plm = plm_create_with_filename(buf);
@@ -193,16 +195,12 @@ void MC2Movie::init (const char *MC2Name, RECT mRect, bool useWaveFile)
     // we create audio stream always if it is present
     // even if separate wav file requested, in case wav file will not be found
 	if (plm_get_num_audio_streams(pimpl->plm) > 0) {
-        gosAudio_Format fmt;
-        fmt.nSamplesPerSec = plm_get_samplerate(pimpl->plm);
-        fmt.nChannels = 2;
-        fmt.wBitsPerSample = 32;
-        audio_res_ = gosAudio_CreateStreamedResource(&fmt);
+        createAudioStream();
 
-		// Adjust the audio lead time according to the audio_spec buffer size
-        const int audio_dev_sample_frame_buffer_size = 4096; // TODO: get from audio engine
+		// How much sound is decoded ahead of the picture. It has to last until the next update.
+        const int lead_sample_frames = 4096;
 		plm_set_audio_lead_time(pimpl->plm, 
-            (double)audio_dev_sample_frame_buffer_size/ (double)fmt.nSamplesPerSec);
+            (double)lead_sample_frames / (double)plm_get_samplerate(pimpl->plm));
     }
 
     stillPlaying = true;
@@ -223,14 +221,38 @@ void MC2Movie::init (const char *MC2Name, RECT mRect, bool useWaveFile)
 
 }
 
-void MC2Movie::destroy_stuff(struct MoviePlayerImpl* pimpl) {
-	plm_destroy(pimpl->plm);
-    gos_Free(pimpl);
-    pimpl = 0;
+void MC2Movie::createAudioStream()
+{
+    gosAudio_Format fmt;
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.nSamplesPerSec = plm_get_samplerate(pimpl->plm);
+    fmt.nChannels = 2;
+    fmt.wBitsPerSample = 32;
+    audio_res_ = gosAudio_CreateStreamedResource(&fmt);
+    updateAudioVolume();
+}
 
-    gos_DestroyVertexDeclaration(vdecl_);
-    gos_DestroyBuffer(quad_vb_);
-    gos_DestroyBuffer(quad_ib_);
+// The sound track of the movie file follows the master volume (separate wave files do that already)
+void MC2Movie::updateAudioVolume()
+{
+    if(audio_res_)
+        gosAudio_SetStreamedVolume(audio_res_, (float)prefs.DigitalMasterVolume / 255.0f);
+}
+
+void MC2Movie::destroy_stuff(struct MoviePlayerImpl* pimpl) {
+    if(pimpl) {
+        if(pimpl->plm)
+            plm_destroy(pimpl->plm);
+        gos_Free(pimpl);
+    }
+
+    // not there if the movie file was missing
+    if(vdecl_)
+        gos_DestroyVertexDeclaration(vdecl_);
+    if(quad_vb_)
+        gos_DestroyBuffer(quad_vb_);
+    if(quad_ib_)
+        gos_DestroyBuffer(quad_ib_);
 
     gos_DestroyTexture(texY);
     gos_DestroyTexture(texCB);
@@ -240,7 +262,7 @@ void MC2Movie::destroy_stuff(struct MoviePlayerImpl* pimpl) {
         gosAudio_DestroyStreamedResource(&audio_res_);
     }
 
-    if (separateWAVE)
+    if (separateWAVE && soundSystem)
         soundSystem->stopSupportSample();
 }
 
@@ -294,9 +316,10 @@ bool MC2Movie::update (void)
 	}
 
 
-	if (
-		stillPlaying)
+	if (stillPlaying)
 	{
+		updateAudioVolume();
+
 		if (forceStop)
 		{
 			stillPlaying = false;
@@ -304,7 +327,9 @@ bool MC2Movie::update (void)
 			if (separateWAVE)
 				soundSystem->stopSupportSample();
 
-            // TODO: clear audio queue
+            // drop the sound which was decoded ahead
+            if(audio_res_)
+                gosAudio_DestroyStreamedResource(&audio_res_);
 
 			return true;
 		}
@@ -325,11 +350,8 @@ bool MC2Movie::update (void)
 //Pause video playback.
 void MC2Movie::pause (bool pauseState)
 {
-    //TODO: sebi: What if sound sample is separate? how do I pauseSupportSample?
-
-    if (stillPlaying)
-    {
-    }
+    if (separateWAVE && soundStarted && stillPlaying && (pauseState != bPaused))
+        soundSystem->pauseSupportSample(pauseState);
 
     bPaused = pauseState;
 
@@ -339,15 +361,27 @@ void MC2Movie::pause (bool pauseState)
 //Restarts MC2 from beginning.  Can be called anytime.
 void MC2Movie::restart (void)
 {
+    if(!pimpl || !pimpl->plm)
+        return;
+
     stillPlaying = true;
     forceStop = false;
-    if(pimpl->plm) {
-        plm_rewind(pimpl->plm);
+    bPaused = false;
+    cur_movie_time_ = 0;
+    plm_rewind(pimpl->plm);
+
+    // the sound starts again as well, the next update plays a separate wave file
+    if(audio_res_)
+        gosAudio_DestroyStreamedResource(&audio_res_);
+	if (plm_get_num_audio_streams(pimpl->plm) > 0)
+        createAudioStream();
+    if (separateWAVE)
+    {
+        soundSystem->stopSupportSample();
+        soundStarted = false;
+        b_decode_audio_from_movie_ = false;
+        plm_set_audio_enabled(pimpl->plm, false);
     }
-
-    //TODO: sebi: What if sound sample is separate? stop / start DigitalSample?
-    // have not seen such movies yet
-
 }
 
 

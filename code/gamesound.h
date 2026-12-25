@@ -85,6 +85,11 @@ class GameSoundSystem : public SoundSystem
 		long queueRadioMessage (RadioData *msgData);
 		void moveFromQueueToPlaying (void);
 		void removeCurrentMessage (void);
+
+	protected:
+
+		virtual bool getListener (Stuff::Vector3D &position, float &rotation);
+		void playRadioWave (MemoryPtr wave, unsigned long waveSize);
 };
 
 //---------------------------------------------------------------------------

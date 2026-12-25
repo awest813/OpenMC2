@@ -163,6 +163,20 @@ class SoundSystem
 		
 	//Member Functions
 	//----------------
+	protected:
+
+		// Where the player hears the sounds from. False if that is nowhere in the world.
+		virtual bool getListener (Stuff::Vector3D &position, float &rotation)
+		{
+			return false;
+		}
+
+		float getStreamVolume (long musicId, float fadeTime);
+		float startFadeDown (float fadeTime);
+		void updateMusicVolume (void);
+		void updateRainVolume (void);
+		bool findStreamFile (const char *streamName, char *path, long pathSize);
+
 	public:
 	
 		SoundSystem (void)
@@ -187,7 +201,7 @@ class SoundSystem
 			numSoundBites = 0;
 			sounds = NULL;
 			
-			soundDataFile = bettyDataFile = NULL;
+			soundDataFile = bettyDataFile = supportDataFile = NULL;
 			
 			numDMS = 0;
 			streamFadeDownTime = 0.0;
@@ -196,6 +210,7 @@ class SoundSystem
 			
 			digitalMusicIds = NULL;
 			digitalMusicLoopFlags = NULL;
+			digitalMusicVolume = NULL;
 			
 			maxSoundDistance = 0.0;
 			
@@ -207,10 +222,12 @@ class SoundSystem
 			stream1Handle = 0;
 			stream1Active = FALSE;
 			stream1Time = 0.0;
+			stream1Id = 0;
 			
 			stream2Handle = 0;
 			stream2Active = FALSE;
 			stream2Time = 0.0;
+			stream2Id = 0;
 			
 			stream3Handle = 0;
 			stream3Active = false;
@@ -233,6 +250,10 @@ class SoundSystem
 		virtual void destroy (void);
 		
 		void preloadSoundBite (long sampleId);
+
+		// A sound from a wave file in memory, NULL if it is damaged.
+		static HGOSAUDIO createWaveResource (MemoryPtr wave, unsigned long waveSize);
+
 		long findOpenChannel (long start, long end);
 
 		long playDigitalSample (unsigned long sampleId, Stuff::Vector3D pos = Stuff::Vector3D(-9999.0f,-9999.0,-9999.0f), bool allowDupes = false);
@@ -255,6 +276,7 @@ class SoundSystem
  		void stopDigitalSample (unsigned long sampleHandleNumber);
 		void stopDigitalMusic (void);
 		void stopSupportSample (void);
+		void pauseSupportSample (bool pauseState);
 	
 		void setDigitalMasterVolume (byte volume);
 		long getDigitalMasterVolume (void);
