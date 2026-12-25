@@ -4,6 +4,9 @@
 #include <time.h>
 
 #include <SDL2/SDL.h>
+#ifndef SDL_CPUPauseInstruction // since SDL 2.24, Ubuntu 22.04 has 2.0.20
+#define SDL_CPUPauseInstruction()
+#endif
 #include "gos_input.h"
 
 #include "utils/camera.h"
