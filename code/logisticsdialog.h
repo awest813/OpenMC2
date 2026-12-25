@@ -179,6 +179,8 @@ class LogisticsSaveDialog : public LogisticsDialog
 		void	setMission( const char* path );
 		void	readCampaignNameFromFile(const char* fileName, char* resultName, long len );
 		bool	isCorrectVersionSaveGame( char *fileName );
+		bool	openCampaign( FitIniFile& file, const char* fileName );
+		aLocalizedListItem*	findItem( const char* text, bool bHidden );
 
 
 

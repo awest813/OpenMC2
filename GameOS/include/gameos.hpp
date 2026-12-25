@@ -1033,7 +1033,13 @@ void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom,
 // Returns pixel height and width of string (Height=Height of charcters * number of /n found)
 //  Make sure you have setup the Text attributes before calling this.
 //
-void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *Message, ... );
+void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char* Text ); // see gos_TextDraw
+void __stdcall gos_TextStringLengthFormat( DWORD* Width, DWORD* Height, const char *Message, ... );
+template<class T, class... Rest>
+inline void gos_TextStringLength( DWORD* Width, DWORD* Height, const char *Message, T First, Rest... Others )
+{
+	gos_TextStringLengthFormat( Width, Height, Message, First, Others... );
+}
 
 //
 // Draws string using current attributes and position
@@ -1047,7 +1053,14 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *Me
 //		/italic=?			? is 1 or 1
 //		//					/ character (/ not followed by a special code will be displayed as - // is only required to display strings like "//color"
 //
-void __stdcall gos_TextDraw( const char *Message, ... );
+// Text without arguments is no format string: names typed by the player can contain a '%'. "%%" is still one '%'
+void __stdcall gos_TextDraw( const char* Text );
+void __stdcall gos_TextDrawFormat( const char *Message, ... );
+template<class T, class... Rest>
+inline void gos_TextDraw( const char *Message, T First, Rest... Others )
+{
+	gos_TextDrawFormat( Message, First, Others... );
+}
 //
 // Same as above, but an arglist can be passed
 //

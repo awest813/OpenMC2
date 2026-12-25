@@ -139,6 +139,15 @@ void aListBox::update()
 			::helpTextID = helpID;
 		}
 
+		// the mouse wheel scrolls the list below the cursor, three lines per notch
+		if ( bInside && itemCount && scrollBar && scrollBar->GetScrollMax() > 0 && userInput->getMouseWheelDelta() )
+		{
+			float step = 3.f * ( items[0]->height() + skipAmount );
+			if ( step > height() / 2 )
+				step = height() / 2;
+			setScrollPos( (int)( scrollBar->GetScrollPos() + step * userInput->getMouseWheelDelta() / 100.f ) );
+		}
+
 		for ( int i = 0; i < itemCount; i++ )
 		{
 			if ( bInside &&
@@ -248,8 +257,9 @@ void aListBox::resize(long w, long h)
 
 void aListBox::setScrollPos( int pos )
 {
-	scroll( pos - scrollBar->GetScrollPos() );
-	scrollBar->SetScroll( pos );
+	// this also moves the items, see aMSG_SCROLLTO
+	if ( scrollBar )
+		scrollBar->SetScroll( pos );
 }
 
 
@@ -487,6 +497,19 @@ long	aListBox::RemoveItem( aListItem* item, bool bDelete )
 	if ( bFound )
 	{
 		itemCount --;
+
+		if ( scrollBar )
+		{
+			float scrollMax = 0;
+			if ( itemCount > 0 )
+				scrollMax = items[itemCount-1]->bottom() - items[0]->top() + skipAmount - scrollBar->height();
+			if ( scrollMax < 0 )
+				scrollMax = 0;
+			scrollBar->SetScrollMax( scrollMax );
+			if ( scrollBar->GetScrollPos() > scrollMax )
+				scrollBar->SetScroll( (long)scrollMax );
+		}
+
 		if ( itemSelected != -1 )
 			SelectItem( itemSelected );
 	}
@@ -542,7 +565,7 @@ void	aListBox::enableAllItems()
 
 aListItem* aListBox::GetItem(long itemNumber)
 {
-	if (itemNumber >= itemCount)
+	if (itemNumber < 0 || itemNumber >= itemCount)
 		return NULL;
 
 	return items[itemNumber];

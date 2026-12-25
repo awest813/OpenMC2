@@ -70,6 +70,8 @@ SalvageMechScreen::SalvageMechScreen()
 
 SalvageMechScreen::~SalvageMechScreen()
 {
+	salvageListBox.destroy();
+
 	delete SalvageListItem::s_pressedAnim;
 	SalvageListItem::s_pressedAnim = NULL;
 	delete SalvageListItem::s_highlightAnim;
@@ -162,7 +164,8 @@ void SalvageMechScreen::init(FitIniFile* file)
 	for (int i = 0; i < count; i++ )
 	{
 		BattleMech* pMech = pSortedMechs[i];
-		if ( pMech->isDisabled() && !pMech->isDestroyed() && pMech->moveLevel != 2 ) // don't put copters in the list
+		if ( pMech->isDisabled() && !pMech->isDestroyed() && pMech->moveLevel != 2 // don't put copters in the list
+			&& LogisticsData::instance->getVariant( pMech->variantName ) ) // nor what can't be salvaged
 		{
 			SalvageListItem* pItem = new SalvageListItem( pMech );
 			salvageListBox.AddItem( pItem );
@@ -379,6 +382,10 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 
 	long width = rect.right - rect.left;
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
+
+	checkButton = NULL;
+	costToSalvage = 0;
+	salvageAmount = 0;
 
 	icon = new MechIcon();
 	icon->init( pMech );

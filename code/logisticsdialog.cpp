@@ -75,7 +75,9 @@ void LogisticsDialog::setFont( int newFontResID )
 {
 	if ( textCount )
 	{
-		oldFont = textObjects[0].font.getFontID();
+		// keep the dialog's own font when this is called again before end() has restored it
+		if ( oldFont == -1 )
+			oldFont = textObjects[0].font.getFontID();
 		textObjects[0].font.init( newFontResID );
 	}
 }
@@ -152,6 +154,10 @@ void		LogisticsDialog::update()
 			bFocus = true;
 	}
 
+
+	// the answer has been given, don't take another one while the dialog leaves the screen
+	if ( exitAnim.isAnimating() )
+		return;
 
 	if ( enterAnim.isDone() )
 		LogisticsScreen::update();
@@ -516,7 +522,7 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 	gameListBox.removeAllItems( true );
 	// need to add items to the save game list
 	char findString[512];
-	sprintf(findString,"%s*.fit",path);
+	snprintf(findString,sizeof(findString),"%s*.fit",path);
 
 	WIN32_FIND_DATA	findResult;
 	HANDLE searchHandle = FindFirstFile(findString,&findResult); 
@@ -526,8 +532,6 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 		{
 			if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
 			{
-				aLocalizedListItem* pEntry = new aLocalizedListItem();
-				*pEntry = s_instance->templateItem;
 				char* pExt = strstr( findResult.cFileName, ".fit" );
 				if ( !pExt  )
 				{
@@ -535,24 +539,24 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 				}
 				if ( pExt )
 					*pExt = '\0';
-			
-				if (!bCampaign && isCorrectVersionSaveGame(findResult.cFileName))
-					pEntry->setText( findResult.cFileName );
-				else if (bCampaign)
-					pEntry->setText( findResult.cFileName );
-
-				if ( bCampaign )
-				{
-					char campaignName[1024];
-					readCampaignNameFromFile( findResult.cFileName, campaignName, 1023 );
-					pEntry->setText( campaignName );
-				}
 
 				if (bCampaign || isCorrectVersionSaveGame(findResult.cFileName))
 				{
+					aLocalizedListItem* pEntry = new aLocalizedListItem();
+					*pEntry = s_instance->templateItem;
+					if ( bCampaign )
+					{
+						char campaignName[1024];
+						readCampaignNameFromFile( findResult.cFileName, campaignName, 1023 );
+						pEntry->setText( campaignName );
+					}
+					else
+						pEntry->setText( findResult.cFileName );
+
 					pEntry->setHiddenText( findResult.cFileName );
 					pEntry->setColor( edits[0].getColor() );
-					gameListBox.AddItem( pEntry );
+					if ( gameListBox.AddItem( pEntry ) < 0 ) // full
+						delete pEntry;
 				}
 			}
 		} while (FindNextFile(searchHandle,&findResult) != 0);
@@ -568,7 +572,7 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 		path.init( campaignPath, "campaign", ".fit" );
 
 		//All of this will work in the fastfiles.
-		if (fileExists(path))
+		if (!findItem( "campaign", true ) && fileExists(path))
 		{
 			aLocalizedListItem* pEntry = new aLocalizedListItem();
 			*pEntry = s_instance->templateItem;
@@ -584,7 +588,7 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 		path.init(campaignPath, "tutorial", ".fit" );
 			
 		//All of this will work in the fastfiles.
-		if (fileExists(path))
+		if (!findItem( "tutorial", true ) && fileExists(path))
 		{
 			aLocalizedListItem* pEntry = new aLocalizedListItem();
 			*pEntry = s_instance->templateItem;
@@ -599,6 +603,19 @@ void LogisticsSaveDialog::initDialog( const char* path, bool bCampaign )
 	}
 }
 
+// the item with this text or, with bHidden, for this file. Ignores the case like the rest of the dialog
+aLocalizedListItem* LogisticsSaveDialog::findItem( const char* text, bool bHidden )
+{
+	for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
+	{
+		aLocalizedListItem* pItem = (aLocalizedListItem*)gameListBox.GetItem( i );
+		if ( S_stricmp( text, bHidden ? pItem->getHiddenText() : pItem->getText() ) == 0 )
+			return pItem;
+	}
+
+	return NULL;
+}
+
 bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 {
 	FullPathFileName path;
@@ -610,9 +627,9 @@ bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 
 	if ( NO_ERR != file.open( (char*)(const char*)path, READ, 50, do_not_make_lower))
 	{
-		char errorStr[256];
-		sprintf( errorStr, "couldn't open file %s", (const char*)path );
-		STOP((errorStr));
+		// not readable, or gone since the directory was read: one save less in the list
+		SPEW(( "SAVELOAD", "couldn't open file %s\n", (const char*)path ));
+		return false;
 	}
 
 	
@@ -630,23 +647,18 @@ bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 
 void LogisticsSaveDialog::readCampaignNameFromFile( const char* fileName, char* resultName, long len )
 {
-	FullPathFileName path;
-	path.init( campaignPath, fileName, ".fit" );
+	// the file name does where the file has no name for the campaign
+	snprintf( resultName, len, "%s", fileName );
 
 	FitIniFile file;
 
-	if ( NO_ERR != file.open( (char*)(const char*)path ) )
+	if ( !openCampaign( file, fileName ) || NO_ERR != file.seekBlock( "Campaign" ) )
 	{
-		char errorStr[256];
-		sprintf( errorStr, "couldn't open file %s", (const char*)path );
-		Assert( 0, 0, errorStr );
+		SPEW(( "SAVELOAD", "%s is not a campaign\n", fileName ));
+		return;
 	}
 
-	
-	long result = file.seekBlock( "Campaign" );
-	Assert( result == NO_ERR, 0, "Coudln't find the mission settings block in the mission file" );
-
-	resultName[0] = 0;
+	long result = NO_ERR;
 	long lName = 0;
 
 	result = file.readIdLong( "NameID", lName );
@@ -656,9 +668,21 @@ void LogisticsSaveDialog::readCampaignNameFromFile( const char* fileName, char* 
 	}
 	else
 	{
-		result = file.readIdString( "CampaignName", resultName, len );
-		Assert( result == NO_ERR, 0, "couldn't find the missionName" );
+		file.readIdString( "CampaignName", resultName, len );
 	}
+}
+
+// the file as it is named in the directory, or in lower case as in the fast files
+bool LogisticsSaveDialog::openCampaign( FitIniFile& file, const char* fileName )
+{
+	FullPathFileName path;
+	const bool do_not_make_lower = true;
+	path.init( campaignPath, fileName, ".fit", do_not_make_lower );
+	if ( NO_ERR == file.open( path, READ, 50, do_not_make_lower ) )
+		return true;
+
+	path.init( campaignPath, fileName, ".fit" );
+	return NO_ERR == file.open( path );
 }
 
 void LogisticsSaveDialog::end()
@@ -762,15 +786,10 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
+			// keep the case of the name, "Test.fit" and "test.fit" may be two files
 			FullPathFileName name;
-			if ( bCampaign )
-			{
-				name.init( campaignPath, selectedName, ".fit" );
-			}
-			else
-			{
-				name.init( savePath, selectedName, ".fit" );
-			}
+			const bool do_not_make_lower = true;
+			name.init( bCampaign ? campaignPath : savePath, selectedName, ".fit", do_not_make_lower );
 				// delete the file
 				DeleteFile( name );
 
@@ -788,6 +807,9 @@ void LogisticsSaveDialog::update()
 					edits[0].setEntry( ((aTextListItem*)pItem)->getText() );
 					selectedName = ( ((aLocalizedListItem*)pItem)->getHiddenText() );
 				}
+
+				// still shows the deleted one
+				updateMissionInfo();
 
 		}
 		else if ( NO == LogisticsOKDialog::instance()->getStatus() )
@@ -836,18 +858,17 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 {
 
 	FitIniFile file;
-	FullPathFileName path;
-	path.init( campaignPath, selectedName, ".fit" );
-	if ( NO_ERR != file.open( path ) )
+	if ( !openCampaign( file, selectedName ) )
 	{
-		Assert( 0, 0, "coudln't find the campaign file\n" );
+		setMission( "" );
+		return;
 	}
 
 	char fileName[256];
 
 	if ( NO_ERR == file.seekBlock( "Group0Mission0" ) )
 	{
-		if ( NO_ERR != file.readIdString( "FileName", fileName, 1023 ) )
+		if ( NO_ERR != file.readIdString( "FileName", fileName, 255 ) )
 		{				
 			setMission( "" );
 		}		
@@ -864,6 +885,7 @@ void LogisticsSaveDialog::updateMissionInfo()
 {
 	if ( !selectedName.Length() )
 	{
+		textObjects[2].setText( "" );
 		statics[MAP_STATIC].setColor( 0 );
 		return;
 	}
@@ -876,10 +898,11 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 
 	FullPathFileName fileName;
-	fileName.init( savePath, selectedName, ".fit" );
+	const bool do_not_make_lower = true;
+	fileName.init( savePath, selectedName, ".fit", do_not_make_lower );
 
 	FitIniFile file;
-	if ( NO_ERR == file.open( fileName ) )
+	if ( NO_ERR == file.open( fileName, READ, 50, do_not_make_lower ) )
 	{
 		char tmp[256];
 		char tmp2[256];
@@ -913,20 +936,23 @@ void LogisticsSaveDialog::updateMissionInfo()
 		long cBills;
 		file.readIdLong( "CBills", cBills );
 		cLoadString( IDS_DIALOG_CBILLS, tmp2, 255 );
-		sprintf( tmp, tmp2, cBills );
+		snprintf( tmp, sizeof(tmp), tmp2, cBills );
 		strcat( real, tmp );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();
 		struct tm* ptm = localtime(&time);
 
-		char* timeStr = gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
-		char* dateStr = gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday );
+		if ( ptm )
+		{
+			char* timeStr = gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
+			char* dateStr = gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday );
 
 
-		cLoadString( IDS_DIALOG_TIME, tmp2, 255 );
-		sprintf( tmp, tmp2, dateStr, timeStr  );
-		strcat( real, tmp );
+			cLoadString( IDS_DIALOG_TIME, tmp2, 255 );
+			snprintf( tmp, sizeof(tmp), tmp2, dateStr, timeStr  );
+			strcat( real, tmp );
+		}
 
 
 		textObjects[2].setText( real );
@@ -1077,16 +1103,19 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 		 {
 			 // do prompt here
 			selectedName = ((aLocalizedListItem*)gameListBox.GetItem( i ))->getHiddenText();
+			bFound = 1;
+			if ( bLoad ) // overwrites nothing
+				break;
+
 			char str[256];
 			cLoadString( IDS_DIALOG_OVERWRITE_PROMPT, str, 255 );
-			char promptString[256];
-			sprintf( promptString, str, (const char*)selectedName );
+			char promptString[512];
+			snprintf( promptString, sizeof(promptString), str, (const char*)selectedName );
 			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 				IDS_DIALOG_NO, IDS_DIALOG_YES );
 			LogisticsOKDialog::instance()->setText( promptString );
 			LogisticsOKDialog::instance()->begin();
 			bPromptOverwrite = true;
-			bFound = 1;
 			break;
 		 }
 		}
@@ -1100,7 +1129,7 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 
 			//Selected Name is coming back in SAVE with the default savegame.
 			// NOT with what I typed in the box.  Maybe this will fix?  -fs
-			if ( !bCampaign )
+			if ( !bCampaign && !bFound )
 				selectedName = str;
 			end();
 		 }
@@ -1113,23 +1142,23 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 	}
 	if ( DELETE_BUTTON == who )
 	{
-		if (gameListBox.GetItemCount())
+		// only what the prompt names may be deleted, not what was selected before another name was typed
+		EString tmpName;
+		edits[0].getEntry(tmpName);
+		aLocalizedListItem* pItem = findItem( tmpName, false );
+		if ( !pItem )
+			pItem = findItem( tmpName, true );
+		if ( !pItem )
 		{
-			EString tmpName;
-			edits[0].getEntry(tmpName);
-			for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
-			{
-				const char* pFileName = ((aLocalizedListItem*)gameListBox.GetItem(i))->getHiddenText();
-				if ( tmpName.Compare( pFileName, 0  ) == 0 )
-				{
-					selectedName = pFileName;
-					break;
-				}
-			}
+			soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+		}
+		else
+		{
+			selectedName = pItem->getHiddenText();
 			char str[256];
 			cLoadString( IDS_DIALOG_DELETE_PROMPT, str, 255 );
-			char promptString[256];
-			sprintf( promptString, str, (const char*)tmpName );
+			char promptString[512];
+			snprintf( promptString, sizeof(promptString), str, (const char*)tmpName );
 	
 			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 						IDS_DIALOG_NO, IDS_DIALOG_YES );	
@@ -1265,10 +1294,13 @@ void LogisticsVariantDialog::initTranscript()
 				*pEntry = s_instance->templateItem;
 				pEntry->setText( findResult.cFileName );
 				pEntry->setColor( edits[0].getColor() );
-				gameListBox.AddItem( pEntry );				
+				if ( gameListBox.AddItem( pEntry ) < 0 ) // full
+					delete pEntry;
 			}				
 			
 		} while (FindNextFile(searchHandle,&findResult) != 0);
+
+		FindClose(searchHandle);
 	}
 
 	edits[0].setEntry( "" );
@@ -1525,8 +1557,8 @@ int	LogisticsVariantDialog::handleMessage ( unsigned long what, unsigned long wh
 				 
 				char str[256];
 				cLoadString( IDS_DIALOG_OVERWRITE_PROMPT, str, 255 );
-				char promptString[256];
-				sprintf( promptString, str, (const char*)selectedName );
+				char promptString[512];
+				snprintf( promptString, sizeof(promptString), str, (const char*)selectedName );
 				LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 					IDS_DIALOG_NO, IDS_DIALOG_YES );
 				LogisticsOKDialog::instance()->setText( promptString );
@@ -1554,8 +1586,8 @@ int	LogisticsVariantDialog::handleMessage ( unsigned long what, unsigned long wh
 		edits[0].getEntry(selectedName);
 		char str[256];
 		cLoadString( IDS_DIALOG_DELETE_PROMPT, str, 255 );
-		char promptString[256];
-		sprintf( promptString, str, (const char*)selectedName );
+		char promptString[512];
+		snprintf( promptString, sizeof(promptString), str, (const char*)selectedName );
 
 		LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 					IDS_DIALOG_NO, IDS_DIALOG_YES );	
@@ -1689,8 +1721,8 @@ void LogisticsAcceptVariantDialog::render()
 
 	else if ( exitAnim.isAnimating() && !exitAnim.isDone() )
 	{
-		float time = enterAnim.getCurrentTime();
-		float endTime = enterAnim.getMaxTime();
+		float time = exitAnim.getCurrentTime();
+		float endTime = exitAnim.getMaxTime();
 		if ( endTime )
 		{
 			color = interpolateColor( 0x7f000000, 0x00000000, time/endTime );
@@ -1713,8 +1745,8 @@ void LogisticsAcceptVariantDialog::render()
 	}
 	else if ( exitAnim.isAnimating() )
 	{
-		xOffset = enterAnim.getXDelta();
-		yOffset = enterAnim.getYDelta();
+		xOffset = exitAnim.getXDelta();
+		yOffset = exitAnim.getYDelta();
 
 		if ( exitAnim.isDone() )
 			bDone = true;
@@ -1845,7 +1877,7 @@ void LogisticsMapInfoDialog::setMap( const char* pFileName )
 				result = file.readIdULong("Blurb2ResourceStringID", tmpInt);
 				if (NO_ERR == result)
 				{
-					cLoadString( tmpInt, blurb, 1024 );
+					cLoadString( tmpInt, blurb, 1023 );
 				}
 			}
 

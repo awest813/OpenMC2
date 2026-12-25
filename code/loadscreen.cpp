@@ -175,6 +175,12 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 
 	waitingForPlayersMemory = NULL;
 
+	delete [] progressTextureMemory;
+	progressTextureMemory = NULL;
+
+	delete [] mergedTexture;
+	mergedTexture = NULL;
+
 	if ( !progressBackground )
 	{
 		char progressPath[256];

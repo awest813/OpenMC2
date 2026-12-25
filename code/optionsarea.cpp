@@ -16,6 +16,8 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"logisticsdialog.h"
 #include"gamesound.h"
 #include"loadscreen.h"
+#include"utils/ui_layout.h"
+#include<algorithm>
 
 #ifndef GAMESOUND_H
 #include"gamesound.h"
@@ -88,12 +90,71 @@ OptionsXScreen::OptionsXScreen()
 	bDone = 0;
 	curTab = 0;
 	helpTextArrayID = 1;
+	for ( int i = 0; i < 4; i++ )
+		tabAreas[i] = NULL;
+	bShowWarning = false;
+	bOldFullScreen = false;
+	oldUIScale = 100;
 }
 
 OptionsXScreen::~OptionsXScreen()
 {
 	for ( int i = 0; i < 4; i++ )
 		delete tabAreas[i];
+}
+
+static bool inMission()
+{
+	return mission && strlen( mission->getMissionFileName() );
+}
+
+// what the screen shows on its own, the frames and pictures (statics) are behind everything
+static void addUsedRects( const LogisticsScreen& screen, std::vector<engine_options::Rect>& used )
+{
+	const auto add = [&used]( const aObject& object )
+	{
+		const engine_options::Rect rect = { (long)object.globalLeft(), (long)object.globalTop(),
+											(long)object.globalRight(), (long)object.globalBottom() };
+		used.push_back( rect );
+	};
+
+	for ( int i = 0; i < screen.buttonCount; i++ )
+		add( screen.buttons[i] );
+	for ( int i = 0; i < screen.textCount; i++ )
+		add( screen.textObjects[i] );
+}
+
+void OptionsXScreen::initEnginePanel()
+{
+	OptionsGraphics* pGraphics = (OptionsGraphics*)tabAreas[0];
+
+	std::vector<engine_options::Rect> used;
+	addUsedRects( *this, used );
+	addUsedRects( *pGraphics, used );
+	pGraphics->getUsedRects( used );
+
+	// look like the page: the smallest of its fonts, titles have bigger ones
+	const aText* pText = NULL;
+	for ( int i = 0; i < pGraphics->textCount; i++ )
+	{
+		const aText& text = pGraphics->textObjects[i];
+		if ( !text.font.getSize() )
+			continue;
+		if ( !pText || text.font.height() < pText->font.height() )
+			pText = &text;
+	}
+
+	aFont font;
+	long color = 0xffC66600; // the outline of the lists
+	if ( pText )
+		font = pText->font;
+	else
+		font.init( IDS_DIALOG_LIST_FONT );
+
+	const aRect& page = rects[2];
+	const engine_options::Rect area = { (long)page.globalLeft(), (long)page.globalTop(),
+										(long)page.globalRight(), (long)page.globalBottom() };
+	enginePanel.init( font, color, area, used );
 }
 
 int OptionsXScreen::indexOfButtonWithID(int id)
@@ -218,6 +279,10 @@ void OptionsXScreen::init(FitIniFile* file)
 	getButton( MSB_TAB0 )->press( true );
 
 	bShowWarning = 0;
+
+	bOldFullScreen = prefs.fullScreen;
+	oldUIScale = prefs.uiScale;
+	initEnginePanel();
 }
 
 void OptionsXScreen::render()
@@ -236,6 +301,11 @@ void OptionsXScreen::render()
 
 	if ( curTab >= 2 )
 		tabAreas[curTab]->render();
+
+	if ( enginePanel.isOpen() )
+		enginePanel.render();
+	else if ( curTab == 0 && !( (OptionsGraphics*)tabAreas[0] )->isListExpanded() )
+		enginePanel.renderButton();
 
 	if ( bShowWarning )
 	{
@@ -273,6 +343,16 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
+
+				// the size of the window or the whole screen, showing the same picture. Missions and
+				// the screens in between set their own mode when they start
+				if ( prefs.fullScreen != bOldFullScreen || ( prefs.uiScale != oldUIScale && !inMission() ) )
+				{
+					const bool software = prefs.renderer == 3;
+					gos_SetScreenMode( Environment.screenWidth, Environment.screenHeight, prefs.bitDepth,
+						software ? 0 : prefs.renderer, 0, 0, software, prefs.fullScreen, 0, !prefs.fullScreen, 0,
+						software ? 3 : 0 );
+				}
 
 				int newResX = prefs.resolutionX;
 				int newResY = prefs.resolutionY;
@@ -324,8 +404,19 @@ void OptionsXScreen::update()
 		return;
 	}
 		
+	else if ( enginePanel.isOpen() )
+	{
+		enginePanel.update( prefs, originalSettings );
+	}
+
 	else
 	{
+		if ( curTab == 0 && !( (OptionsGraphics*)tabAreas[0] )->isListExpanded() && enginePanel.updateButton() )
+		{
+			enginePanel.begin( prefs, inMission() );
+			return;
+		}
+
 		LogisticsScreen::update();
 
 		tabAreas[curTab]->update();
@@ -364,9 +455,42 @@ bool availableMode[10] = {
 
 OptionsGraphics::OptionsGraphics()
 {
-    resolutionModes = NULL;
-    resolutionModesStr = NULL;
-    numResolutionModes = 0;
+	bExpanded = false;
+}
+
+OptionsGraphics::~OptionsGraphics()
+{
+	resolutionList.destroy();
+	cardList.destroy();
+}
+
+bool OptionsGraphics::isListExpanded()
+{
+	return bExpanded || resolutionList.IsExpanded() || cardList.IsExpanded();
+}
+
+void OptionsGraphics::getUsedRects( std::vector<engine_options::Rect>& used )
+{
+	aDropList* lists[] = { &resolutionList, &cardList };
+	for ( aDropList* pList : lists )
+	{
+		const engine_options::Rect rect = { (long)pList->globalLeft(), (long)pList->globalTop(),
+											(long)pList->globalRight(), (long)pList->globalBottom() };
+		used.push_back( rect );
+	}
+}
+
+// the colour depth doesn't count: SDL calls the same mode 24 or 32 bits deep, and one of each size is enough
+int OptionsGraphics::findMode( int xRes, int yRes ) const
+{
+	for ( size_t i = 0; i < resolutionModes.size(); i++ )
+	{
+		const ResModes& mode = resolutionModes[i];
+		if ( mode.xRes == xRes && mode.yRes == yRes )
+			return (int)i;
+	}
+
+	return -1;
 }
 
 void OptionsGraphics::init(long xOffset, long yOffset)
@@ -391,19 +515,43 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 
     const int displayIndex = gos_GetWindowDisplayIndex();
     const int num_modes = gos_GetNumDisplayModes(displayIndex);
-    gosASSERT(!resolutionModes && !resolutionModesStr);
-    resolutionModes = new ResModes[num_modes];
-    resolutionModesStr = new char*[num_modes];
-    numResolutionModes = num_modes;
 
+	// The size in use may be none of the display's (options.cfg takes any) and has to be in the list, OK
+	// would change it otherwise. The defaults are there for the reset button
+	const CPrefs* settings[] = { &prefs, &originalSettings };
+	for ( const CPrefs* setting : settings )
+	{
+		if ( findMode( setting->resolutionX, setting->resolutionY ) == -1 )
+		{
+			const ResModes mode = { setting->resolutionX, setting->resolutionY, setting->bitDepth };
+			resolutionModes.push_back( mode );
+		}
+	}
 
-	for ( int i = 0; i < num_modes; i++ ) {
-        gos_GetDisplayModeByIndex(displayIndex, i, &resolutionModes[i].xRes, &resolutionModes[i].yRes, &resolutionModes[i].bitDepth);
+	// the display has one mode for each refresh rate
+	for ( int i = 0; i < num_modes && resolutionModes.size() < MAX_LIST_ITEMS; i++ )
+	{
+		ResModes mode = { 0, 0, 0 };
+		if ( gos_GetDisplayModeByIndex( displayIndex, i, &mode.xRes, &mode.yRes, &mode.bitDepth )
+			&& mode.xRes >= ui_layout::MIN_WIDTH && mode.yRes >= ui_layout::MIN_HEIGHT
+			&& findMode( mode.xRes, mode.yRes ) == -1 )
+		{
+			if ( mode.bitDepth == 24 ) // without the unused byte
+				mode.bitDepth = 32;
+			resolutionModes.push_back( mode );
+		}
+	}
 
-        resolutionModesStr[i] = new char[256];
-        S_snprintf(resolutionModesStr[i], 256, "%dx%dx%d", resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth);
-        resolutionList.AddItem( resolutionModesStr[i], 0xffffffff );
-    }
+	// largest first, like SDL lists them
+	std::stable_sort( resolutionModes.begin(), resolutionModes.end(), []( const ResModes& a, const ResModes& b )
+		{ return a.xRes != b.xRes ? a.xRes > b.xRes : a.yRes > b.yRes; } );
+
+	for ( const ResModes& mode : resolutionModes )
+	{
+		char text[64];
+		snprintf( text, sizeof( text ), "%dx%dx%d", mode.xRes, mode.yRes, mode.bitDepth );
+		resolutionList.AddItem( text, 0xffffffff );
+	}
 
     /*
 	for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -591,7 +739,7 @@ void OptionsGraphics::end()
 	if ( sel > -1 )
 	{
 		long actualSel = -1;
-        gosASSERT(numResolutionModes > sel);
+        gosASSERT((int)resolutionModes.size() > sel);
         prefs.resolutionX = resolutionModes[sel].xRes;
         prefs.resolutionY = resolutionModes[sel].yRes;
         prefs.bitDepth = resolutionModes[sel].bitDepth;
@@ -644,17 +792,6 @@ void OptionsGraphics::end()
         */
 	}
 
-    delete[] resolutionModes;
-    for(int i=0;i<numResolutionModes;++i) {
-        delete[] resolutionModesStr[i];
-        resolutionModesStr[i] = NULL;
-    }
-    delete[] resolutionModesStr;
-
-    resolutionModes = NULL;
-    resolutionModesStr = NULL;
-    numResolutionModes = 0;
-
 	int index = cardList.GetSelectedItem( );
 	if ( (index != -1) && (prefs.renderer != 3))
 		prefs.renderer = index;
@@ -672,18 +809,9 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	getButton( MSG_ASYNC_MOUSE )->press( newPrefs.asyncMouse );
 	getButton( MSG_HARDWARE_RASTERIZER )->press( (newPrefs.renderer != 3) );
 
-    // find index of mode
-    int index = -1;
-    for(int i=0;i<numResolutionModes;++i) {
-        if( resolutionModes[i].xRes == newPrefs.resolutionX && 
-            resolutionModes[i].yRes == newPrefs.resolutionY && 
-            resolutionModes[i].bitDepth == newPrefs.bitDepth) {
-            index = i;
-            break;
-        }
-    }
-
-    resolutionList.SelectItem(index==-1 ? 0 : index);
+	// with -1 nothing is selected and end() keeps the resolution. A running mission keeps it as well
+	if ( &newPrefs == &prefs || !inMission() )
+		resolutionList.SelectItem( findMode( newPrefs.resolutionX, newPrefs.resolutionY ) );
 
     /*
 	if (availableMode[1])
@@ -1004,6 +1132,17 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 
 //////////////////////////////////////////////
 
+OptionsHotKeys::OptionsHotKeys()
+{
+	bShowDlg = false;
+	curHotKey = 0;
+}
+
+OptionsHotKeys::~OptionsHotKeys()
+{
+	hotKeyList.destroy();
+}
+
 void OptionsHotKeys::init(long xOffset, long yOffset)
 {
 
@@ -1098,8 +1237,11 @@ void OptionsHotKeys::update()
 							pTmpItem->setKey( tmpKeyStr );
 						}
 					}
-					pItemToSet->setKey( keysString );
-					pItemToSet->setHotKey( curHotKey );
+					if ( pItemToSet )
+					{
+						pItemToSet->setKey( keysString );
+						pItemToSet->setHotKey( curHotKey );
+					}
 					hotKeyList.SelectItem( -1 );
 				}
 
@@ -1132,6 +1274,9 @@ void OptionsHotKeys::update()
 				hotKeyString[0] = 0;
 
 				if ( 0 != makeInputKeyString( tmpKey, hotKeyString ) )
+					return;
+
+				if ( !pItem )
 					return;
 
 				curHotKey = tmpKey;
@@ -1202,7 +1347,7 @@ int OptionsHotKeys::makeInputKeyString( long& tmpKey, char* hotKeyString )
 		const char* pText = gos_DescribeKey( tmpKey & 0x0001ff00 );
 
 		long tmp = ( tmpKey >> 8 ) & 0x01ff;
-		if ( tmp == KEY_LSHIFT || tmp == KEY_LMENU || tmp == KEY_LCONTROL )
+		if ( tmp == KEY_LSHIFT || tmp == KEY_LMENU || tmp == KEY_LCONTROL || tmp == KEY_LALT || tmp == KEY_RALT )
 			return -1;
 
 		long hotKey = tmp;

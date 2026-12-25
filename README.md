@@ -42,7 +42,8 @@ looked up ignoring case.
 
 ### Display options
 The game keeps its aspect ratio when the window or screen has a different one (black bars on the
-sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` block) have no menu yet:
+sides or top/bottom). "More options" on the graphics page of the options screen (or F2 there) has the settings
+this port adds, with the usual values. They are in `options.cfg` (in the `MechCommander2` block), which takes others as well:
 
 * `b StretchToFit = TRUE` stretches the picture to fill the window instead
 * `l VSync = 0` turns vsync off (`1` on, the default; `-1` adaptive)
@@ -57,7 +58,8 @@ sides or top/bottom). These `options.cfg` settings (in the `MechCommander2` bloc
 * `l Anisotropy = 8` keeps mipmapped ground textures sharp at flat angles (2 to 16; `0`, the default, is off). Needs `Mipmaps`
 * `l AudioRate = 48000` is the output sample rate, `22050` is what the original used
 
-`AntiAlias`, `Mipmaps` and `AudioRate` take effect when the game is started again.
+`AntiAlias`, `Mipmaps` and `AudioRate` take effect when the game is started again. The interface size can't be
+changed during a mission.
 
 ### Licensing
 * Original game was released under Shared Source Limited Permission License (please refer to EULA.txt)

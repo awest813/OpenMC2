@@ -60,6 +60,8 @@ class Mechlopedia : public LogisticsScreen
 		{
 			public:
 
+				virtual ~SubScreen(){ descriptionListBox.destroy(); }
+
 				void setListBox( aListBox* pLB ) {groupListBox = pLB; }
 				int init( FitIniFile& file );
 				virtual void update();
@@ -81,6 +83,8 @@ class Mechlopedia : public LogisticsScreen
 		{
 		
 			public:
+				virtual ~MechScreen(){ statsListBox.destroy(); }
+
 				void init();
 				virtual void update();
 				virtual void render();
@@ -102,6 +106,8 @@ class Mechlopedia : public LogisticsScreen
 		{
 
 			public:
+				virtual ~WeaponScreen(){ statsListBox.destroy(); }
+
 				void init();
 				virtual void update();
 				virtual void render();

@@ -327,7 +327,7 @@ long Logistics::update (void)
 		if ( missionResults )
 			missionResults->update();
 
-		if ( missionResults->isDone() )
+		if ( missionResults && missionResults->isDone() )
 		{
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
@@ -436,7 +436,10 @@ void Logistics::render (void)
 	else if ( active )
 	{
 		if ( logisticsState == log_RESULTS )
-			missionResults->render();
+		{
+			if ( missionResults )
+				missionResults->render();
+		}
 		else if ( logisticsState == log_SPLASH && missionBegin )
 			missionBegin->render();
 	}
@@ -861,7 +864,7 @@ void Logistics::initializeLogData()
 			Mover* pMover = (Mover*)pTeam->getMover( i );
 			LogisticsPilot* pPilot = LogisticsData::instance->getPilot(pMover->getPilot()->getName());
 
-			DWORD base, highlight1, highlight2;
+			DWORD base = 0, highlight1 = 0, highlight2 = 0;
 			((Mech3DAppearance*)pMover->getAppearance())->getPaintScheme( highlight1, 
 				highlight2, base );
 			
@@ -891,6 +894,7 @@ void Logistics::playFullScreenVideo( const char* fileName )
 	movieRect.right = Environment.screenWidth;
 	movieRect.bottom = 500;
 
+	delete bMovie;
 	bMovie = new MC2Movie;
 	bMovie->init(path,movieRect,true);
 

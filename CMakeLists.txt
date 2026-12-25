@@ -174,6 +174,7 @@ set(SOURCES
     "code/mploadmap.cpp"
     "code/mpparameterscreen.cpp"
     "code/mpsetuparea.cpp"
+    "code/engineoptionspanel.cpp"
     "code/optionsarea.cpp"
     "code/optionsscreenwrapper.cpp"
     "code/pausewindow.cpp"

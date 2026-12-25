@@ -504,6 +504,22 @@ void LogisticsScreen::render( int xOffset, int yOffset )
 
 LogisticsScreen::LogisticsScreen( const LogisticsScreen& src )
 {
+	// copyData starts by freeing what is already there
+	statics = 0;
+	rects = 0;
+	buttons = 0;
+	edits = 0;
+	textObjects = 0;
+	animObjects = 0;
+	staticCount = rectCount = buttonCount = textCount = editCount = animObjectsCount = 0;
+
+	status = src.status;
+	helpTextArrayID = src.helpTextArrayID;
+	fadeInTime = src.fadeInTime;
+	fadeOutTime = src.fadeOutTime;
+	fadeTime = src.fadeTime;
+	fadeOutMaxColor = src.fadeOutMaxColor;
+
 	copyData( src );
 }
 LogisticsScreen& LogisticsScreen::operator=( const LogisticsScreen& src )

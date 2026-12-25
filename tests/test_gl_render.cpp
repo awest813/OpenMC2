@@ -319,6 +319,35 @@ TEST_CASE("Text: characters above 127, regions without room, render states")
     gos_DeleteFont(font);
 }
 
+TEST_CASE("Text: without arguments it is not a format string")
+{
+    HGOSFONT3D font = make_font();
+    gos_TextSetAttributes(font, 0xffff8040, 1.0f, true, true, false, false);
+
+    // 5 pixels for each character
+    DWORD width = 0, height = 0;
+    gos_TextStringLength(&width, &height, "100%");
+    CHECK(width == 20);
+    gos_TextStringLength(&width, &height, "%s%n%d");
+    CHECK(width == 30);
+    gos_TextStringLength(&width, &height, "100%%"); // as before
+    CHECK(width == 20);
+    gos_TextStringLength(&width, &height, "%d%%", 100);
+    CHECK(width == 20);
+
+    const std::vector<uint32_t> pixels = render([&]() {
+        default_states();
+        gos_TextSetRegion(0, 0, W, H);
+        gos_TextSetPosition(0, 0);
+        gos_TextDraw("a%s%");
+    });
+    auto at = [&](int x, int y) { return pixels[(size_t)(H - 1 - y) * W + x] & 0xffffff; };
+    for (int i = 0; i < 4; ++i)
+        CHECK(at(i * 5 + 2, 4) == 0xff8040);
+    CHECK(at(22, 4) == 0);
+    gos_DeleteFont(font);
+}
+
 TEST_CASE("Text: the background is a solid rectangle, whatever is set")
 {
     const DWORD t = make_texture(16, 0, [](int, int) { return (DWORD)0xff000000; });

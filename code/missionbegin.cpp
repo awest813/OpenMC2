@@ -61,6 +61,27 @@ MissionBegin::MissionBegin()
 	animJustBegun = 0;
 	placeHolderScreen = NULL;
 
+	bDone = 0;
+	bReadyToLoad = 0;
+	logisticsBrain = NULL;
+	logisticsScriptHandle = -1;
+
+	animationRunning = false;
+	timeLeftToScroll = 0.0f;
+	targetButtonId = 0;
+	targetIsButton = false;
+	buttonNumFlashes = 0;
+	buttonFlashTime = 0.0f;
+
+}
+
+// NULL outside of the grid, e.g. before the first screen is shown
+LogisticsScreen* MissionBegin::getScreen( long x, long y ) const
+{
+	if ( x < 0 || x >= DIM_SCREEN_X || y < 0 || y >= DIM_SCREEN_Y )
+		return NULL;
+
+	return screens[x][y];
 }
 
 MissionBegin::~MissionBegin()
@@ -562,7 +583,7 @@ const char* MissionBegin::update()
 	upAnim.update();
 
 	
-	LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+	LogisticsScreen*		pCurScreen = getScreen( curScreenX, curScreenY );
 	if ( pCurScreen )
 	{
 		if (logisticsBrain && !MPlayer)
@@ -768,7 +789,7 @@ const char* MissionBegin::update()
 			else if ( pCurScreen->getStatus() == LogisticsScreen::PREVIOUS )
 			{
 				pCurScreen->end();
-				if (screens[curScreenX-1][curScreenY] ) 
+				if (getScreen( curScreenX-1, curScreenY ) ) 
 				{
 					if ( screens[curScreenX-1][curScreenY] == placeHolderScreen )
 						curScreenX--;
@@ -783,7 +804,7 @@ const char* MissionBegin::update()
 			else if ( pCurScreen->getStatus() == LogisticsScreen::DOWN )
 			{
 				pCurScreen->end();
-				if ( screens[curScreenX][curScreenY+1] )
+				if ( getScreen( curScreenX, curScreenY+1 ) )
 					screens[curScreenX][curScreenY+1]->begin();
 				upAnim.begin();
 				curScreenY++;
@@ -793,7 +814,7 @@ const char* MissionBegin::update()
 			else if ( pCurScreen->getStatus() == LogisticsScreen::UP )
 			{
 				pCurScreen->end();
-				if (screens[curScreenX][curScreenY-1]) 
+				if (getScreen( curScreenX, curScreenY-1 )) 
 					screens[curScreenX][curScreenY-1]->begin();
 				downAnim.begin();
 				curScreenY--;
@@ -828,7 +849,7 @@ const char* MissionBegin::update()
 			else if ( pCurScreen->getStatus() == LogisticsScreen::SKIPONEPREVIOUS )
 			{
 				pCurScreen->end();
-				if (screens[curScreenX-1-1][curScreenY] ) 
+				if (getScreen( curScreenX-1-1, curScreenY ) ) 
 					screens[curScreenX-1-1][curScreenY]->begin();
 				rightAnim.begin();
 				curScreenX--;
@@ -887,9 +908,9 @@ void MissionBegin::render()
 			yOffset = leftAnim.getYDelta();
 			xOtherOffset = xOffset - 800;
 			yOtherOffset = yOffset;
-			pOtherScreen = screens[curScreenX-1][curScreenY];
-			if ( pOtherScreen == placeHolderScreen )
-				pOtherScreen = screens[curScreenX-2][curScreenY];
+			pOtherScreen = getScreen( curScreenX-1, curScreenY );
+			if ( pOtherScreen && pOtherScreen == placeHolderScreen )
+				pOtherScreen = getScreen( curScreenX-2, curScreenY );
 		}
 		else if ( downAnim.isAnimating() && !downAnim.isDone() )
 		{
@@ -900,7 +921,7 @@ void MissionBegin::render()
 			yOffset = downAnim.getYDelta();
 			xOtherOffset = xOffset;
 			yOtherOffset = yOffset + 600;
-			pOtherScreen = screens[curScreenX][curScreenY + 1];
+			pOtherScreen = getScreen( curScreenX, curScreenY + 1 );
 		}
 		else if ( upAnim.isAnimating() && !upAnim.isDone() )
 		{
@@ -911,7 +932,7 @@ void MissionBegin::render()
 			yOffset = upAnim.getYDelta();
 			xOtherOffset = xOffset;
 			yOtherOffset = yOffset - 600;
-			pOtherScreen = screens[curScreenX][curScreenY - 1];
+			pOtherScreen = getScreen( curScreenX, curScreenY - 1 );
 		}
 		else if ( rightAnim.isAnimating() && !rightAnim.isDone() )
 		{
@@ -922,9 +943,9 @@ void MissionBegin::render()
 			yOffset = rightAnim.getYDelta();
 			xOtherOffset = xOffset + 800;
 			yOtherOffset = yOffset;
-			pOtherScreen = screens[curScreenX+1][curScreenY];
-			if ( pOtherScreen == placeHolderScreen )
-				pOtherScreen = screens[curScreenX+2][curScreenY];
+			pOtherScreen = getScreen( curScreenX+1, curScreenY );
+			if ( pOtherScreen && pOtherScreen == placeHolderScreen )
+				pOtherScreen = getScreen( curScreenX+2, curScreenY );
 
 		}
 
@@ -1099,9 +1120,9 @@ void MissionBegin::beginMPlayer()
 	
 
 	{
-		for ( int i = 0; i < 4; i++ )
+		for ( int i = 0; i < DIM_SCREEN_X; i++ )
 		{
-			for ( int j = 0; j < 4; j++ )
+			for ( int j = 0; j < DIM_SCREEN_Y; j++ )
 			{
 				if ( multiplayerScreens[i][j] )
 				{
@@ -1140,7 +1161,7 @@ void MissionBegin::setToMissionBriefing()
 {
 	bReadyToLoad = 0;
 
-	if ( screens[curScreenX][curScreenY] )
+	if ( getScreen( curScreenX, curScreenY ) )
 		screens[curScreenX][curScreenY]->end();
 	{
 		curScreenX = 1;
@@ -1156,7 +1177,7 @@ void MissionBegin::restartMPlayer( const char* playerName )
 	bReadyToLoad = 0;
 	bDone = 0;
 
-	if ( screens[curScreenX][curScreenY] )
+	if ( getScreen( curScreenX, curScreenY ) )
 		screens[curScreenX][curScreenY]->end();
 
 	for (int i = 0; i < 5/*dim screen X*/; i+=1)

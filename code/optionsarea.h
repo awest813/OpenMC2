@@ -18,6 +18,9 @@ OptionsArea.h			: Interface for the OptionsArea component.
 
 #include"alistbox.h"
 #include"attributemeter.h"
+#include"engineoptionspanel.h"
+#include<string>
+#include<vector>
 
 class aButton;
 
@@ -50,6 +53,11 @@ private:
 	int						curTab;
 	bool			bShowWarning;
 
+	EngineOptionsPanel	enginePanel;
+	bool				bOldFullScreen;
+	long				oldUIScale;
+
+	void				initEnginePanel();
 
 };
 
@@ -105,6 +113,10 @@ public:
     } ResModes;
 
     OptionsGraphics();
+	virtual ~OptionsGraphics();
+
+	bool isListExpanded();
+	void getUsedRects( std::vector<engine_options::Rect>& used );
 
 	void init(long xOffset, long yOffset);
 	virtual void render();
@@ -120,9 +132,9 @@ private:
 	aDropList		cardList;
 	bool			bExpanded;
 
-    ResModes        *resolutionModes;
-    char            **resolutionModesStr;
-    int             numResolutionModes;
+	int findMode( int xRes, int yRes ) const;
+
+    std::vector<ResModes>	resolutionModes; // one for each item of the list
 
 };
 
@@ -148,6 +160,9 @@ class OptionsHotKeys : public LogisticsScreen
 {
 
 public:
+		OptionsHotKeys();
+		virtual ~OptionsHotKeys();
+
 		void init(long xOffset, long yOffset);
 		virtual void render();
 		virtual void update();

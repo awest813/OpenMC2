@@ -2689,6 +2689,10 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16
     gosASSERT(g_gos_renderer);
     gosASSERT((GotoFullScreen && !GotoWindowMode) || (!GotoFullScreen&&GotoWindowMode) || (!GotoFullScreen&&!GotoWindowMode));
 
+    // the game asks for neither when Environment.fullScreen says that it already is in full screen mode
+    if(!GotoFullScreen && !GotoWindowMode)
+        GotoFullScreen = Environment.fullScreen;
+
     g_gos_renderer->setScreenMode(Width, Height, bitDepth, GotoFullScreen, AntiAlias);
 }
 
@@ -2717,7 +2721,41 @@ const mat4& __stdcall gos_GetProjection() {
 }
 
 
-void __stdcall gos_TextDraw( const char *Message, ... )
+static const int MAX_PLAIN_TEXT_LEN = 4096;
+
+// what printf makes of the text, but with nothing to replace
+static void plain_text(const char* text, char (&result)[MAX_PLAIN_TEXT_LEN])
+{
+    int len = 0;
+    for(const char* p = text; *p && len < MAX_PLAIN_TEXT_LEN - 1; ++p) {
+        result[len++] = *p;
+        if(p[0] == '%' && p[1] == '%')
+            ++p;
+    }
+    result[len] = '\0';
+}
+
+void __stdcall gos_TextDraw( const char* Text )
+{
+    if(!Text || !Text[0]) {
+        SPEW(("GRAPHICS", "Trying to draw zero legth string\n"));
+        return;
+    }
+
+    char text[MAX_PLAIN_TEXT_LEN];
+    plain_text(Text, text);
+    gosASSERT(g_gos_renderer);
+    g_gos_renderer->drawText(text);
+}
+
+void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char* Text )
+{
+    char text[MAX_PLAIN_TEXT_LEN];
+    plain_text(Text ? Text : "", text);
+    gos_TextStringLengthFormat(Width, Height, "%s", text);
+}
+
+void __stdcall gos_TextDrawFormat( const char *Message, ... )
 {
 
 	if (!Message || !strlen(Message)) {
@@ -2795,7 +2833,7 @@ void __stdcall gos_TextSetRegion( int Left, int Top, int Right, int Bottom )
     g_gos_renderer->setTextRegion(Left, Top, Right, Bottom);
 }
 
-void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fmt, ... )
+void __stdcall gos_TextStringLengthFormat( DWORD* Width, DWORD* Height, const char *fmt, ... )
 {
     gosASSERT(Width && Height);
 

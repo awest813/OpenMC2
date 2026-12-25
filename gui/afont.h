@@ -32,7 +32,7 @@ public:
 	void		  getSize( DWORD& width, DWORD& height, const char* pText );
 	
 	static HGOSFONT3D loadFont( long resourceID, long& size );
-	long	getSize() { return size; }
+	long	getSize() const { return size; }
 
 	HGOSFONT3D getTempHandle() { return gosFont; } // don't you dare hang on to this
 	int			getFontID() { return resID; }

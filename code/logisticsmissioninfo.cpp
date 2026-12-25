@@ -187,6 +187,7 @@ long LogisticsMissionInfo::init( FitIniFile& file )
 				if ( NO_ERR != file.readIdString( "FileName", fileName, 1023 ) )
 				{				
 					Assert( 0, j, "couldn't find a mission file name in the campaign file" );
+					delete pInfo;
 					continue;
 				}
 
@@ -205,15 +206,15 @@ long LogisticsMissionInfo::init( FitIniFile& file )
 				
 				if ( NO_ERR != missionFile.open( (char*)(const char*)path ) )
 				{
-					char errorStr[256];
-					sprintf( errorStr, "couldn't open file %s", fileName );
+					char errorStr[1100];
+					snprintf( errorStr, sizeof(errorStr), "couldn't open file %s", fileName );
 					Assert( 0, 0, errorStr );
 					continue;
 				}
 
 				readMissionInfo( missionFile, pInfo );
 
-				char videoFileName[255];
+				char videoFileName[256];
 				if ( NO_ERR == file.readIdString( "VideoOverride", videoFileName, 255 ) )
 					pInfo->videoName = videoFileName; 
 

@@ -42,7 +42,10 @@ aObject::aObject()
 		location[i].rhw = .5;
 	showWindow = 1;
 	helpID = 0;
+	helpHeader = 0;
+	ID = 0;
 	fileWidth = 0.0f;
+	memset( pChildren, 0, sizeof( pChildren ) );
 }
 
 aObject::~aObject()
@@ -292,8 +295,8 @@ void aObject::removeChild(aObject* c)
 				// found the child, remove it and shift the rest of the children up
 				for (long sc = cc; sc < pNumberOfChildren - 1; sc++)
 					pChildren[sc] = pChildren[sc+1];
-				pChildren[pNumberOfChildren] = NULL;
 				pNumberOfChildren--;
+				pChildren[pNumberOfChildren] = NULL;
 				c->setParent(NULL);
 				return;
 			}
@@ -309,7 +312,7 @@ void aObject::removeChild(aObject* c)
 
 aObject* aObject::child(long w)
 {
-	if (w > pNumberOfChildren - 1)
+	if (w < 0 || w > pNumberOfChildren - 1)
 		return NULL;
 
 	return pChildren[w];
@@ -554,6 +557,13 @@ void aObject::copyData( const aObject& src )
 
 aObject::aObject( const aObject& src )
 {
+	// copyData only sets what it copies
+	textureHandle = 0;
+	pParent = NULL;
+	pNumberOfChildren = 0;
+	memset( pChildren, 0, sizeof( pChildren ) );
+	helpHeader = src.helpHeader;
+	helpID = src.helpID;
 	copyData( src );
 }
 aObject& aObject::operator=( const aObject& src )

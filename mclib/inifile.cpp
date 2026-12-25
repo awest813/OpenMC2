@@ -1353,16 +1353,19 @@ long FitIniFile::copyString (char *dest, char *src, unsigned long bufLen)
 	unsigned long offset = 0;
 	//---------------------
 	// Find starting Quote
-	while (*src != '"')
+	while (*src && *src != '"')
 	{
 		src++;
 	}
+
+	if (!*src || !bufLen)
+		return(SYNTAX_ERROR);
 	
 	src++;		//One more to get to first character past quote.
 	
 	//---------------------------------------
 	// Copy each character until close quote
-	while (*src != '"' && offset < bufLen)
+	while (*src && *src != '"' && offset < bufLen)
 	{
 		dest[offset] = *src;
 		src++;
@@ -1373,6 +1376,8 @@ long FitIniFile::copyString (char *dest, char *src, unsigned long bufLen)
 	// If this string is longer than buffer, let em know.
 	if (offset == bufLen)
 	{
+		// most callers use what fits without looking at the result, so end it
+		dest[bufLen - 1] = '\0';
 		return(BUFFER_TOO_SMALL);
 	}
 

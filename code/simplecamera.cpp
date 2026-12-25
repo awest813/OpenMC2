@@ -11,9 +11,6 @@ SimpleCamera.cpp	: Implementation of the SimpleCamera component.
 #include"mission.h"
 #include"bdactor.h"
 
-// sebi: !NB remove when assert(0 && "test") is removed below
-#include <cassert>
-
 extern bool useShadows;
 extern bool drawOldWay;
 extern bool useFog;
@@ -524,8 +521,8 @@ void SimpleCamera::setObject( const char* pFileName, long type, long base, long 
 {
 	if ( !pFileName || !strlen( pFileName ) )
 	{
-		assert(0 && "SimpleCamera::setObject");// sebi: check if we go here
-		if ( appearanceTypeList && appearanceTypeList->pointerCanBeDeleted(pObject) )
+		// an objective of the briefing without a model
+		if ( appearanceTypeList )
 			delete pObject;
 
 		pObject = NULL;
@@ -555,7 +552,8 @@ void SimpleCamera::setObject( const char* pFileName, long type, long base, long 
 
 void SimpleCamera::setColors( long base, long highlight, long h2 )
 {
-	pObject->resetPaintScheme( base, highlight, h2 );
+	if ( pObject )
+		pObject->resetPaintScheme( base, highlight, h2 );
 }
 
 void SimpleCamera::zoomIn( float howMuch )

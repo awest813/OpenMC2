@@ -1147,7 +1147,7 @@ long	LogisticsData::load( FitIniFile& file )
 	file.readIdLong( "InventoryCount", inventoryCount );
 	file.readIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
 
-	char tmp[64];
+	char tmp[256];
 
 	// load variants
 	for ( int i = 0; i < variantCount; i++ )
@@ -1350,7 +1350,7 @@ void	LogisticsData::setMissionCompleted( )
 			{
 				LogisticsMech* pMech = getMech( pMover->getName(), pMover->getPilot()->getName() );
 
-				DWORD base, highlight1, highlight2;
+				DWORD base = 0, highlight1 = 0, highlight2 = 0;
 				((Mech3DAppearance*)pMover->getAppearance())->getPaintScheme( base, highlight1, highlight2 );
 				LogisticsPilot* pPilot = getPilot( pMover->getPilot()->getName() );
 				if ( pMech )
@@ -2065,7 +2065,7 @@ int LogisticsData::acceptMechModifications( const char* name )
 	if ( !bFound )
 	{
 		VARIANT_LIST::EIterator vIter = variants.Find( oldVariant );
-		if ( vIter != VARIANT_LIST::INVALID_ITERATOR
+		if ( oldVariant && vIter != VARIANT_LIST::INVALID_ITERATOR
 			&& oldVariant->getName().Compare( name ) == 0 )
 		{
 			variants.Delete( vIter );

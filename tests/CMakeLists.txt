@@ -1,6 +1,7 @@
 set(TEST_SOURCES
     test_main.cpp
     test_audio.cpp
+    test_engine_options.cpp
     test_files.cpp
     test_fixed_step.cpp
     test_heap.cpp

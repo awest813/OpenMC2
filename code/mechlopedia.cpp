@@ -45,6 +45,13 @@ Mechlopedia::Mechlopedia(  )
 
 Mechlopedia::~Mechlopedia()
 {
+	for ( int i = 0; i < 6; i++ )
+	{
+		delete subScreens[i];
+		subScreens[i] = NULL;
+	}
+
+	listBox.destroy();
 }
 
 
@@ -119,6 +126,9 @@ int Mechlopedia::init()
 
 int			Mechlopedia::handleMessage( unsigned long, unsigned long who)
 {
+	if ( who < ENCYCLO_MECHS || status == NEXT ) // not one of the buttons, or on the way out
+		return 0;
+
 	// unpress all the others
 	for ( int i = ENCYCLO_MECHS; i < ENCYCLO_MM; i++ )
 		getButton( i )->press( 0 );
@@ -236,6 +246,11 @@ void Mechlopedia::begin()
 		handleMessage( 0, ENCYCLO_MECHS );
 
 		listBox.setScrollPos( 0 );
+	}
+	else
+	{
+		// end() took the picture away, show the page again
+		handleMessage( 0, ENCYCLO_MECHS + currentScreen );
 	}
 }
 
@@ -570,8 +585,6 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 	char formatText[256];
 	char tmp[256];
 
-	pItem = new aTextListItem( IDS_EN_LISTBOX_FONT );
-
 	long color = textObjects[0].getColor();
 
 	// add house stats
@@ -582,6 +595,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 		cLoadString( IDS_EN_HOUSE, text, 255 );
 		sprintf( formatText, text, tmp );
 
+		pItem = new aTextListItem( IDS_EN_LISTBOX_FONT );
 		pItem->setText( formatText );
 		pItem->setColor( color );
 		statsListBox.AddItem( pItem );

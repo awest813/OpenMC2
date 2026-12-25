@@ -79,6 +79,8 @@ The plan below fixes these in that order, so that the project always stays shipp
 | Audio streaming | ✅ Music and speech files are read while they play instead of being loaded whole. Movie sound goes through the same output device (it had a second one with four times the delay), follows the master volume and has its own queue. The resampler for both is our own (`utils/audio_resampler.h`): `SDL_AudioStream` clicked between blocks and dropped 20-50 ms at the end |
 | Audio output format | ✅ The device could open at another rate or number of speakers than asked for (usual on Windows), and every sound would have played at the wrong speed. SDL converts now |
 | Sound system audit | ✅ Rain never stopped once it had started. Music jumped in volume when a tune changed during a fade or the volume was set; each tune keeps its own volume now. Master, music and effects volume also reach what is already playing. A full radio queue lost two messages, leaked one and could crash the next update. Damaged sounds are left out instead of read past their end. Pausing or restarting a movie does the same to its speech. Not heard with the real data yet |
+| Menu for the new options | ✅ "More options" (F2) on the graphics page: full screen, interface size, stretching, vsync, frame limit, fixed timestep, anti-aliasing, mipmaps, anisotropy, audio rate. Drawn by the code (`engineoptionspanel.cpp`), as the game's screens come from its data; its button takes a free place on the page. Choices and layout are tested, the panel was drawn and operated in a test program, but not on the real page |
+| Menus audit | 🟡 Not checked with the game data. The options screen changed the resolution on OK when the current one was not in its list, which was always so with a 24 bit desktop; the list has each size once now. Deleting a save could delete another one than the prompt named, and missed names with capitals. A save or campaign that can't be read no longer stops the game. Fixed reads outside of the screens' table, crashes with incomplete data (salvage, briefing, results), the encyclopedia without its picture on the second visit, strings without an end in `readIdString`, and leaks. A `%` in a name was taken for a format. The mouse wheel scrolls lists |
 | Gamepad · key rebinding | ⏳ Not started |
 | **Phase 5** | |
 | Packages | ✅ CI makes an AppImage (x64, arm64) and a Windows zip with all libraries, and starts both; version tags publish them as a release. The program finds its shaders and resource library next to itself and the game data in the current directory, next to the package or in `MC2_DATA_DIR` |
@@ -92,17 +94,16 @@ The plan below fixes these in that order, so that the project always stays shipp
 
 ### Remaining gaps
 
-_Reviewed 2026-12-24._ The items below change what the player sees, hears or how the simulation runs, or can only be
+_Reviewed 2026-12-25._ The items below change what the player sees, hears or how the simulation runs, or can only be
 measured with a real mission, so they should not be done without the game data (`mc2srcdata`) at hand to compare with the original:
 
 | Gap | Why it is open |
 |---|---|
 | Checking resolutions, UI scaling, the fixed timestep and heap freeing in real missions | Written without the game data: go through every screen at odd sizes, play missions with `FixedTimestep`, and run some under ASan |
-| Menus for the new options | The options screen comes from the game data |
+| Going through the menus | Written without the game data: where the "More options" button ends up on the graphics page, and the save/load, encyclopedia, salvage and briefing screens |
 | Interpolated drawing between fixed steps (2.5) | Without it the frame rate is limited to the step rate |
 | Stream buffers, state caching (3.3-3.4) | Needs a profile of a real mission |
 | GL 3.3 context (3.1), lighting in shaders (3.9) | Shaders use GLSL 4.20. The experimental path (Ctrl+Shift+G) now has the CPU's night colours, clamping and highlights, and leaves shapes with several textures or near point, spot or terrain lights to the CPU. Per-object fog still differs |
-| Streamed music (Phase 4) | Not started |
 | `findByPartId` index, sensors, collision (Phase 6) | See above |
 | Networking | Not implemented, needs a decision (Phase 7) |
 | Gamepad, key rebinding file, clang-tidy, SDL3 | Independent of accuracy, just not started |

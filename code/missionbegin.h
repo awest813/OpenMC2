@@ -93,6 +93,7 @@ class MissionBegin
 		bool						animJustBegun;
 
 		void						setUpMultiplayerLogisticsScreens();
+		LogisticsScreen*			getScreen( long x, long y ) const;
 
 		//-----------------------------------------------
 		// Tutorial Data

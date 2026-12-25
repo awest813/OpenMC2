@@ -94,6 +94,13 @@ MainMenu::~MainMenu()
 {
 	if ( optionsScreenWrapper )
 		delete optionsScreenWrapper;
+	optionsScreenWrapper = NULL;
+
+	delete mechlopedia;
+	mechlopedia = NULL;
+
+	delete introMovie;
+	introMovie = NULL;
 }
 
 int MainMenu::init( FitIniFile& file )
@@ -403,7 +410,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				char pID[64];
 				sprintf( pID, "INVALID ID" );
 				gos_LoadDataFromRegistry("PID", pID, &pIDLen);
-				sprintf( lawyerBabble, realText, pID );
+				snprintf( lawyerBabble, sizeof(lawyerBabble), realText, pID );
 				LogisticsLegalDialog::instance()->setText( lawyerBabble );
 				LogisticsLegalDialog::instance()->begin();
 				LogisticsLegalDialog::instance()->setFont( IDS_LAWYER_BABBLE_FONT );				
@@ -514,12 +521,11 @@ void MainMenu::update()
 			&& LogisticsSaveDialog::instance()->isDone() )
 		{
 			
+			const char* saveName = LogisticsSaveDialog::instance()->getFileName();
+			const size_t saveNameLen = strlen( saveName );
+			const bool hasExt = saveNameLen >= 4 && S_stricmp( saveName + saveNameLen - 4, ".fit" ) == 0;
 			char name[1024];
-			strcpy( name, savePath );
-			strcat( name, LogisticsSaveDialog::instance()->getFileName() );
-			int index = strlen( name ) - 4;
-			if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
-				strcat( name, ".fit" );
+			snprintf( name, sizeof(name), "%s%s%s", savePath, saveName, hasExt ? "" : ".fit" );
 
 			
 			FitIniFile file;
@@ -530,16 +536,17 @@ void MainMenu::update()
 
 				if ( NO_ERR != file.createWithCase( name ) )
 				{
-					char errorStr[1024];
-					sprintf( errorStr, "couldn't open the file %s", name );
+					char errorStr[1100];
+					snprintf( errorStr, sizeof(errorStr), "couldn't open the file %s", name );
+					SPEW(( "SAVELOAD", "%s\n", errorStr ));
 					Assert( 0, 0, errorStr );
 				}
 				else
 				{
 					LogisticsData::instance->save( file );
-					LogisticsSaveDialog::instance()->end();
 					file.close();
 				}
+				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
 				status = NEXT;
 				
@@ -558,12 +565,24 @@ void MainMenu::update()
 				const bool do_not_make_lower = true;
 				if ( NO_ERR != file.open( name, READ, 50, do_not_make_lower ) )
 				{
-					char errorStr[1024];
-					sprintf( errorStr, "couldn't open the file %s", name );
+					char errorStr[1100];
+					snprintf( errorStr, sizeof(errorStr), "couldn't open the file %s", name );
+					SPEW(( "SAVELOAD", "%s\n", errorStr ));
 					Assert( 0, 0, errorStr );
+
+					// nothing was loaded: back to the menu, as if the dialog had been cancelled
+					LogisticsSaveDialog::instance()->end();
+					bSave = bLoad = 0;
+					if ( !bDrawBackground )
+						status = NEXT;
+					else
+					{
+						beginAnim.begin();
+						endAnim.end();
+					}
+					return;
 				}
-				else
-					LogisticsData::instance->load( file );
+				LogisticsData::instance->load( file );
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
 				status = RESTART;

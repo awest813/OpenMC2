@@ -70,7 +70,7 @@ public:
 	bool	saveTranscripts;
 	bool	tutorials;
 
-	// display (options.cfg only, no UI yet)
+	// display, see EngineOptionsPanel
 	bool	stretchToFit;	// stretch the game's screen to the window instead of keeping its aspect ratio
 	long	vsync;			// 0 = off, 1 = on, -1 = adaptive
 	long	maxFrameRate;	// frame rate cap, 0 = none
