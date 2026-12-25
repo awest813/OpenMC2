@@ -55,8 +55,11 @@ void FrameStats::beginGpu()
     if(pending_[query_]) {
         GLuint64 ns = 0;
         glGetQueryObjectui64v(queries_[query_], GL_QUERY_RESULT, &ns);
-        add(GPU, ns / 1e6);
-        gpu_frames_++;
+        // Mesa's software driver gives the time since the computer was started now and then
+        if(ns < 10000000000ull) {
+            add(GPU, ns / 1e6);
+            gpu_frames_++;
+        }
     }
     glBeginQuery(GL_TIME_ELAPSED, queries_[query_]);
 }
