@@ -319,6 +319,8 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 	for ( int i = 0; i < pWarrior->numKilled; i++ )
 	{
 		GameObject* pDead = ObjectManager->getByWatchID(pWarrior->killed[i]);
+		if ( !pDead )
+			continue;
 
 		if ( pDead->getObjectClass() == BATTLEMECH )
 		{

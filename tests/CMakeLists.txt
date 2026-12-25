@@ -13,6 +13,7 @@ set(TEST_SOURCES
     ../code/savegame.cpp
     test_pqueue.cpp
     test_program_files.cpp
+    test_random.cpp
     test_strings.cpp
     test_struct_layout.cpp
     test_timing.cpp

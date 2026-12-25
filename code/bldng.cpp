@@ -896,7 +896,7 @@ long Building::update (void)
 		// if building recaptured play a sound
 		if ( (ObjectManager->getByWatchID(parent)->getTeamId() != Team::home->getId()) && (turn > 5) && (getTeamId() != -1))
 			soundSystem->playBettySample(BETTY_BUILDING_RECAPTURED);
-		setTeamId(ObjectManager->getByWatchID(parent)->getTeam()->getId(),false);
+		setTeamId(ObjectManager->getByWatchID(parent)->getTeamId(),false);
 	}
 
 	//-----------------------------------------------
@@ -953,7 +953,7 @@ long Building::setTeamId (long _teamId, bool setup)
 	}
 
 	static unsigned long highLight[8] = {0x00007f00, 0x0000007f, 0x007f0000};
-	if (turn > 10)
+	if ((turn > 10) && (teamId > -1) && (teamId < MAX_TEAMS))
 		appearance->flashBuilding(5.0,0.5,highLight[Team::relations[teamId][Team::home->getId()]]);
 		
 	if ((turn > 10) && ((BuildingTypePtr)getObjectType())->resourcePoints)
@@ -1006,7 +1006,7 @@ TeamPtr Building::getTeam (void) {
 
 bool Building::isFriendly (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_FRIENDLY);
 	return(false);
 }
@@ -1015,7 +1015,7 @@ bool Building::isFriendly (TeamPtr team) {
 
 bool Building::isEnemy (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_ENEMY);
 	return(false);
 }
@@ -1024,7 +1024,7 @@ bool Building::isEnemy (TeamPtr team) {
 
 bool Building::isNeutral (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_NEUTRAL);
 	return(true);
 }

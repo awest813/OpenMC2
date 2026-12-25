@@ -711,7 +711,9 @@ long TacticalOrder::unpack (void) {
 	}
 
 	if (targetWID) {
-		targetObjectClass = ObjectManager->getByWatchID(targetWID)->getObjectClass();
+		GameObjectPtr targetObject = ObjectManager->getByWatchID(targetWID);
+		if (targetObject)
+			targetObjectClass = targetObject->getObjectClass();
 	}
 
 	return(NO_ERR);

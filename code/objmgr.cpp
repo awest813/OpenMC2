@@ -978,8 +978,11 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
-				controlBuilding->listID = numTurretControls;
-				turretControls[numTurretControls++] = controlBuilding;
+				if (numTurretControls < MAX_TURRET_CONTROLS)
+				{
+					controlBuilding->listID = numTurretControls;
+					turretControls[numTurretControls++] = controlBuilding;
+				}
 			}
 			else if (!controlBuilding)
 			{
@@ -3505,8 +3508,11 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum)
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
-				controlBuilding->listID = numTurretControls;
-				turretControls[numTurretControls++] = controlBuilding;
+				if (numTurretControls < MAX_TURRET_CONTROLS)
+				{
+					controlBuilding->listID = numTurretControls;
+					turretControls[numTurretControls++] = controlBuilding;
+				}
 			}
 			else if (!controlBuilding)
 			{

@@ -894,7 +894,7 @@ void MechWarrior::init (bool create) {
 	vehicleWID = 0;
 
 	numKilled = 0;
-	memset( killed, 0, sizeof( GameObject* ) * MAX_MOVERS / 3 );
+	memset( killed, 0, sizeof( killed ) );
 
 	for (int i = 0; i < NUM_VEHICLE_CLASSES; i++)
 		for (int j = 0; j < NUM_COMBAT_STATS; j++)
@@ -1411,7 +1411,7 @@ void MechWarrior::clear (void) {
 	vehicleWID = 0;
 
 	numKilled = 0;
-	memset( killed, 0, sizeof( GameObject* ) * MAX_MOVERS / 3 );
+	memset( killed, 0, sizeof( killed ) );
 
 	for (int i = 0; i < NUM_VEHICLE_CLASSES; i++)
 		for (int j = 0; j < NUM_COMBAT_STATS; j++)
@@ -2239,19 +2239,14 @@ GameObjectPtr MechWarrior::calcTurretThreats (float threatRange, long minThreat)
 	if (minThreat < 1)
 		minThreat = 1;
 
-	long turretThreat[256];
-	long turretControlThreat[256];
-	for (int i = 0; i < ObjectManager->getNumTurretControls(); i++)
-		turretControlThreat[i] = 0;
-	for (int i = 0; i < ObjectManager->getNumTurrets(); i++)
-		turretThreat[i] = 0;
+	long turretControlThreat[256] = { 0 }; // listID is a byte, 255 for buildings which control nothing
 	unsigned long vehicleWID = getVehicle()->getWatchID();
 	for (int i = 0; i < ObjectManager->getNumTurrets(); i++) {
 		Turret* turret = ObjectManager->getTurret(i);
 		if (!turret->isDisabled() && (turret->targetWID == vehicleWID)) {
-			turretThreat[i] += turret->getThreatRating();
-			if (turret->parent)		//Pop-up turrets do NOT have parents!!
-				turretControlThreat[((BuildingPtr)ObjectManager->getByWatchID(turret->parent))->listID] += turret->getThreatRating();
+			BuildingPtr parent = (BuildingPtr)ObjectManager->getByWatchID(turret->parent);
+			if (parent)		//Pop-up turrets do NOT have parents!!
+				turretControlThreat[parent->listID] += turret->getThreatRating();
 		}
 	}
 
@@ -4074,7 +4069,7 @@ bool MechWarrior::movementDecisionTree (void) {
 				targetPosition = getAttackTargetPoint();
 			else
 				return(true);
-			if (curTacOrder.attackParams.method == ATTACKMETHOD_RAMMING) {
+			if (target && (curTacOrder.attackParams.method == ATTACKMETHOD_RAMMING)) {
 				Stuff::Vector3D pos = target->getPosition();
 				setMoveGoal(target->getWatchID(), &pos, target);
 				unsigned long params = MOVEPARAM_INIT | MOVEPARAM_FACE_TARGET;

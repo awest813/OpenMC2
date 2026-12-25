@@ -177,7 +177,7 @@ inline void fractalPass (float *heightMap, long edgeSize, long THRESHOLD, long N
 	// This works as follows:
 	// If there is a Height Difference between the points, Add noise based on difference.
 	// If there is NO height difference, DO NOT ADD NOISE.  Let smooth be smooth!
-	float *noiseMap = (float *) malloc(sizeof(float) * edgeSize * edgeSize);
+	float *noiseMap = (float *) calloc(edgeSize * edgeSize, sizeof(float)); // no noise at the edges
 	for (long y=THRESHOLD;y<(edgeSize-THRESHOLD);y++)
 	{
 		for (long x=THRESHOLD;x<(edgeSize-THRESHOLD);x++)
@@ -448,6 +448,9 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, const char *fileName)
 			if (heightMapInfo.width != pixelWidth)
 			{
 				PAUSE(("Hi-Res Height Map wrong size %d. Should be %d. No shadows will be burnt.  Press Continue",heightMapInfo.width,pixelWidth));
+				free(tgaFileImage);
+				free(heightMap);
+				free(shadowMap);
 				return;
 			}
 

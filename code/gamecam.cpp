@@ -437,12 +437,11 @@ inline GameObjectPtr getCamObject (long partId, bool existsOnly)
 
 	if (existsOnly) 
 	{
-        STOP((""));
-        //sebi: will crash if obj==NULL
+		// without the parentheses a NULL object got to the last line
 		if (obj && 
-			obj->getExists() && 
-			(obj->getCommanderId() == Commander::home->getId()) || 
-			(Team::home->teamLineOfSight(obj->getLOSPosition(),0.0f)))
+			((obj->getExists() && 
+			(obj->getCommanderId() == Commander::home->getId())) || 
+			Team::home->teamLineOfSight(obj->getLOSPosition(),0.0f)))
 			return(obj);
 		return(NULL);
 	}

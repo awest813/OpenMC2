@@ -4621,7 +4621,7 @@ void execGetRepairState (void) {
 	}
 	// make it a percentage...
 	cur *= 100;
-	ABLi_pokeInteger(cur / max);
+	ABLi_pokeInteger(max > 0 ? cur / max : 0); // nothing left which can be repaired
 }
 
 //*****************************************************************************

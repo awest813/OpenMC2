@@ -526,6 +526,7 @@ void MissionInterfaceManager::update (void)
 			if (!targetButton)
 			{
 				animationRunning = false;
+				return;
 			}
 
 			userInput->setMouseCursor(mState_TUTORIALS);
@@ -1083,7 +1084,7 @@ void MissionInterfaceManager::updateVTol()
 						}
 					}
 				}
-				else if ((vTol[vtolNum]->getCurrentGestureId() == 0) && (mechRecovered[vtolNum] || mechToRecover[vtolNum]->isDestroyed()) && (!vTol[vtolNum]->getInTransition()))
+				else if ((vTol[vtolNum]->getCurrentGestureId() == 0) && (mechRecovered[vtolNum] || !mechToRecover[vtolNum] || mechToRecover[vtolNum]->isDestroyed()) && (!vTol[vtolNum]->getInTransition()))
 				{
 					vTol[vtolNum]->setGesture(2);	//Fly Away!!
 				}

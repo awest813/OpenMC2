@@ -404,7 +404,7 @@ TeamPtr Turret::getTeam (void) {
 
 bool Turret::isFriendly (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_FRIENDLY);
 	return(false);
 }
@@ -413,7 +413,7 @@ bool Turret::isFriendly (TeamPtr team) {
 
 bool Turret::isEnemy (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_ENEMY);
 	return(false);
 }
@@ -422,7 +422,7 @@ bool Turret::isEnemy (TeamPtr team) {
 
 bool Turret::isNeutral (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_NEUTRAL);
 	return(true);
 }
@@ -649,7 +649,7 @@ long Turret::update (void)
 		if ((ObjectManager->getByWatchID(parent)->getTeamId() != Team::home->getId()) && (turn > 5) && (getTeamId() != -1))
 			soundSystem->playBettySample(BETTY_BUILDING_RECAPTURED);
 
-		setTeamId(ObjectManager->getByWatchID(parent)->getTeam()->getId(),false);
+		setTeamId(ObjectManager->getByWatchID(parent)->getTeamId(),false);
 	}
 
 	if ( parent && 

@@ -1267,7 +1267,7 @@ long Artillery::setTeamId (long _teamId, bool setup)
 
 bool Artillery::isFriendly (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_FRIENDLY);
 	return(false);
 }
@@ -1276,7 +1276,7 @@ bool Artillery::isFriendly (TeamPtr team) {
 
 bool Artillery::isEnemy (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_ENEMY);
 	return(false);
 }
@@ -1285,7 +1285,7 @@ bool Artillery::isEnemy (TeamPtr team) {
 
 bool Artillery::isNeutral (TeamPtr team) {
 
-	if (teamId > -1)
+	if (teamId > -1 && team)
 		return(Team::relations[teamId][team->getId()] == RELATION_NEUTRAL);
 	return(true);
 }

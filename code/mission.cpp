@@ -1621,7 +1621,9 @@ bool IsGateDisabled (int objectWID) {
 	if (objectWID < 1)
 		return(false);
 	GameObjectPtr obj = ObjectManager->getByWatchID(objectWID);
-	if (obj && obj->isDisabled())
+	if (!obj)
+		return(false);
+	if (obj->isDisabled())
 		return(true);
 	if (obj->isBuilding()) {
 		GameObjectPtr parent = ((BuildingPtr)obj)->getParent();
