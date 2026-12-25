@@ -2683,6 +2683,8 @@ void gos_DestroyWindow();
 HGOSWINDOW gos_CreateWindow(int w, int h, int bpp, int display);
 HGOSWINDOW gos_GetWindow();
 bool gos_CreateRenderer(HGOSWINDOW win, int w, int h);
+// when there is no window or renderer: tells the player and ends the program
+[[noreturn]] void gos_NoRendererExit();
 // Consecutive draw calls with the same render states are sent to OpenGL together (on by default, MC2_NO_BATCHING=1 turns it off)
 void gos_RendererSetBatching(bool enabled);
 void gos_RendererGetDrawCallStats(uint32_t* draw_calls, uint32_t* batches);

@@ -86,15 +86,18 @@ static int ogl_check_val(T input, T reference, const char* message)
 }
 
 Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata);
-// Of the bound texture. samples: 2 - 16, or less for none. Limited to what the driver has
-void setAnisotropy(TexType tt, int samples);
+// All changes of 2D texture bindings outside of the renderer go through this. The renderer remembers what
+// is bound and binds everything again when the number has changed (destroying a texture counts too)
+void bindTexture2D(GLuint id);
+unsigned int getNumTextureBinds();
 // Builds all smaller levels of a texture from the 4 channel pixels of the first one (GL_RGBA or GL_BGRA)
 void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool opaque);
 Texture createDynamicTexture(int w, int h, TexFormat fmt);
 Texture create3DTextureF(int w, int h, int depth);
 
 // texture has to be binded before calling this
-void setSamplerParams(TexType tt, TexAddressMode address_mode, TexFilterMode filter);
+// anisotropy: 2 - 16 samples, or less for none. Limited to what the driver has
+GLuint createSampler(TexAddressMode address_mode, TexFilterMode filter, int anisotropy);
 
 // pdata_format - specifies format of data provided in pdata
 void updateTexture(const Texture& t, void* pdata, TexFormat pdata_format = TF_COUNT);

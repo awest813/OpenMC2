@@ -12,6 +12,7 @@
 #include "utils/timing.h"
 #include "utils/viewport.h"
 #include "utils/fixed_step.h"
+#include "utils/frame_stats.h"
 #include <limits.h>
 
 #include <signal.h>
@@ -21,6 +22,7 @@ extern void gos_DestroyRenderer();
 extern void gos_RendererBeginFrame();
 extern void gos_RendererEndFrame();
 extern void gos_RendererHandleEvents();
+extern void gos_RendererGetDrawCallStats(uint32_t* draw_calls, uint32_t* batches);
 extern void gos_RenderUpdateDebugInput();
 extern void gos_RenderEnableDebugDrawCalls();
 extern bool gos_RenderGetEnableDebugDrawCalls();
@@ -167,7 +169,6 @@ static void draw_screen( void )
 
     glDisable(GL_SCISSOR_TEST);
 
-    glUseProgram(0);
     //CHECK_GL_ERROR;
 }
 
@@ -182,6 +183,8 @@ static void wait_since(uint64_t start, double sec)
             break;
         if(remaining > 0.002)
             SDL_Delay((Uint32)((remaining - 0.001) * 1000.0));
+        else
+            SDL_CPUPauseInstruction(); // leaves the core to its other thread
     }
 }
 
@@ -235,6 +238,8 @@ int main(int argc, char** argv)
     graphics::RenderContextHandle ctx = gos_GetRenderContext();
     int applied_swap_interval = INT_MIN;
 
+    FrameStats stats;
+
     FixedStep fixed_step;
     int fixed_rate = 0;
     const uint64_t loop_start_tick = timing::gettickcount();
@@ -242,6 +247,7 @@ int main(int argc, char** argv)
     while( !g_exit ) {
 
 		uint64_t start_tick = timing::gettickcount();
+        stats.beginFrame();
 
         if(Environment.fixedTimestep > 0) {
             // Every logic step has the same length, whatever the frame rate. A frame is drawn after one
@@ -267,6 +273,7 @@ int main(int argc, char** argv)
             fixed_rate = 0;
             update_game();
         }
+        stats.endPart(FrameStats::LOGIC);
 
         win = gos_GetWindow();
         ctx = gos_GetRenderContext();
@@ -276,14 +283,26 @@ int main(int argc, char** argv)
             graphics::set_swap_interval(Environment.swapInterval);
             applied_swap_interval = Environment.swapInterval;
         }
+        stats.beginGpu();
         draw_screen();
+        stats.endGpu();
+        stats.endPart(FrameStats::DRAWING);
         graphics::swap_window(win);
+        stats.endPart(FrameStats::SWAP);
+        if(stats.enabled()) {
+            uint32_t draw_calls, batches;
+            gos_RendererGetDrawCallStats(&draw_calls, &batches);
+            stats.endFrame(draw_calls, batches);
+        }
 
         g_exit |= gosExitGameOS();
 
         // optional frame rate cap
         if(Environment.maxFrameRate > 0)
             wait_since(start_tick, 1.0 / Environment.maxFrameRate);
+        // vsync does not wait for a window nobody sees, a core and the GPU would run flat out
+        if(graphics::is_window_minimized(win))
+            wait_since(start_tick, 1.0 / 30.0);
 
 		uint64_t end_tick = timing::gettickcount();
 		double dt_sec = timing::ticks2sec(end_tick - start_tick);

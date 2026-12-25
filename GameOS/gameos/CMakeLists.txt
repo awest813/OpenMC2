@@ -17,6 +17,7 @@ set(SOURCES ${SOURCES}
     utils/camera.cpp
     utils/gl_utils.cpp
     utils/texture_lock.cpp
+    utils/stream_buffer.cpp
     utils/mipmap.cpp
     utils/heap_blocks.cpp
     utils/program_files.cpp
@@ -31,7 +32,7 @@ set(SOURCES ${SOURCES}
     utils/file_utils.cpp
     )
 
-set(MAIN_SRC gameosmain.cpp)
+set(MAIN_SRC gameosmain.cpp utils/frame_stats.cpp)
 
 #find_package(SDL2 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)
 #include_directories("${SDL2_PREFIX}/include")

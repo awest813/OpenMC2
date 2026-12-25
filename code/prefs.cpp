@@ -553,14 +553,14 @@ int CPrefs::applyPrefs(bool applyRes) {
             win = gos_CreateWindow(this->resolutionX, this->resolutionY, bitDepth, this->displayNumber);
         if(!win) {
             SPEW(("[INIT]", "Failed to create window\n"));
-            return -1;
+            gos_NoRendererExit();
         }
 
 
         if(!gos_GetRenderer()) {
             if(false == gos_CreateRenderer(win, gameResX, gameResY)) {
                 SPEW(("[INIT]", "Failed to create renderer\n"));
-                return -1;
+                gos_NoRendererExit();
             }
         }
 

@@ -14,10 +14,12 @@
 #include "platform_stdlib.h"
 #include "platform_str.h"
 
+#include <SDL2/SDL.h>
 #include "utils/shader_builder.h"
 #include "utils/gl_utils.h"
 #include "utils/program_files.h"
 #include "utils/texture_lock.h"
+#include "utils/stream_buffer.h"
 #include "utils/Image.h"
 #include "utils/vec.h"
 #include "utils/string_utils.h"
@@ -144,6 +146,9 @@ class gosMaterialVariation {
         }
 };
 
+// the shaders are written for both, see gos_CreateRenderer
+static int s_glsl_version = 420;
+
 class gosMaterialVariationHelper {
         std::vector<std::string> defines;
     public:
@@ -170,7 +175,7 @@ class gosMaterialVariationHelper {
 
         void getMaterialVariation(gosMaterialVariation& variation)
         {
-            std::string defines_str = "#version 420\n";
+            std::string defines_str = "#version " + std::to_string(s_glsl_version) + "\n";
             std::string unique_suffix_str = "#";
             for(auto d : defines)
             {
@@ -251,10 +256,9 @@ class gosRenderMaterial {
         void onLoad() {
             gosASSERT(program_);
 
-            pos_loc = program_->getAttribLocation("pos");
-            color_loc = program_->getAttribLocation("color");
-            spec_color_and_fog_loc = program_->getAttribLocation("fog");
-            texcoord_loc = program_->getAttribLocation("texcoord");
+            // GLSL 4.20 has these in the shaders
+            setUniformBlock("LightsData", 0);
+            setUniformBlock("SceneData", 1);
         }
 
         static void destroy(gosRenderMaterial* pmat) {
@@ -279,46 +283,15 @@ class gosRenderMaterial {
             }
         }
 
-        void applyVertexDeclaration() {
-            
-            const int stride = sizeof(gos_VERTEX);
-            
-            // gos_VERTEX structure
-	        //float x,y;
-	        //float z;
-	        //float rhw;
-	        //DWORD argb;
-	        //DWORD frgb;
-	        //float u,v;	
-
-            gosASSERT(pos_loc >= 0);
-            glEnableVertexAttribArray(pos_loc);
-            glVertexAttribPointer(pos_loc, 4, GL_FLOAT, GL_FALSE, stride, (void*)0);
-
-            if(color_loc != -1) {
-                glEnableVertexAttribArray(color_loc);
-                glVertexAttribPointer(color_loc, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, 
-                        BUFFER_OFFSET(4*sizeof(float)));
-            }
-
-            if(spec_color_and_fog_loc != -1) {
-                glEnableVertexAttribArray(spec_color_and_fog_loc);
-                glVertexAttribPointer(spec_color_and_fog_loc, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
-                        BUFFER_OFFSET(4*sizeof(float) + sizeof(uint32_t)));
-            }
-
-            if(texcoord_loc != -1) {
-                glEnableVertexAttribArray(texcoord_loc);
-                glVertexAttribPointer(texcoord_loc, 2, GL_FLOAT, GL_FALSE, stride, 
-                        BUFFER_OFFSET(4*sizeof(float) + 2*sizeof(uint32_t)));
-            }
-        }
-
         bool setSamplerUnit(const std::string& sampler_name, uint32_t unit) {
             gosASSERT(!sampler_name.empty());
             // TODO: may also check that current program is equal to our program
-            if(program_->samplers_.count(sampler_name)) {
-                glUniform1i(program_->samplers_[sampler_name]->index_, unit);
+            const auto it = program_->samplers_.find(sampler_name);
+            if(it != program_->samplers_.end()) {
+                if(it->second->unit_ != (GLint)unit) {
+                    glUniform1i(it->second->index_, unit);
+                    it->second->unit_ = (GLint)unit;
+                }
                 return true;
             }
             return false;
@@ -362,70 +335,81 @@ class gosRenderMaterial {
         // TODO: think how to not expose this
         glsl_program* getShader() { return program_; }
 
-		void endVertexDeclaration() {
-
-			glDisableVertexAttribArray(pos_loc);
-
-			if (color_loc != -1) {
-				glDisableVertexAttribArray(color_loc);
-			}
-
-			if (spec_color_and_fog_loc != -1) {
-				glDisableVertexAttribArray(spec_color_and_fog_loc);
-			}
-
-			if (texcoord_loc != -1) {
-				glDisableVertexAttribArray(texcoord_loc);
-			}
-		}
-
-		void end() {
-            glUseProgram(0);
-        }
-
     private:
         gosRenderMaterial():
             program_(NULL)
             , name_(NULL)
-            , pos_loc(-1)
-            , color_loc(-1)
-            , spec_color_and_fog_loc(-1)
-            , texcoord_loc(-1)
         {
         }
 
         glsl_program* program_;
         char* name_;
         std::string program_name_; // with the suffix of the variation
-        GLint pos_loc;
-        GLint color_loc;
-        GLint spec_color_and_fog_loc;
-        GLint texcoord_loc;
 };
 
 const std::string gosRenderMaterial::s_mvp = std::string("mvp");
 const std::string gosRenderMaterial::s_fog_color = std::string("fog_color");
 const std::string gosRenderMaterial::s_specular_scale = std::string("specular_scale");
 
+// Where the vertices and indices of gosMesh go to be drawn. All of its shaders have the same inputs, so
+// that one vertex array object is enough, set up once
+class gosVertexStream {
+    public:
+        bool create(bool allow_persistent) {
+            if(!vertices_.create(8 * 1024 * 1024, allow_persistent) || !indices_.create(2 * 1024 * 1024, allow_persistent))
+                return false;
+            glGenVertexArrays(1, &vao_);
+            glBindVertexArray(vao_);
+            glBindBuffer(GL_ARRAY_BUFFER, vertices_.id());
+            const int stride = sizeof(gos_VERTEX);
+            glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, stride, BUFFER_OFFSET(offsetof(gos_VERTEX, x)));
+            glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, BUFFER_OFFSET(offsetof(gos_VERTEX, argb)));
+            glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, BUFFER_OFFSET(offsetof(gos_VERTEX, frgb)));
+            glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride, BUFFER_OFFSET(offsetof(gos_VERTEX, u)));
+            for(int i = 0; i < 4; ++i)
+                glEnableVertexAttribArray(i);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices_.id());
+            glBindVertexArray(0);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            CHECK_GL_ERROR;
+            return true;
+        }
+
+        void destroy() {
+            glDeleteVertexArrays(1, &vao_);
+            vao_ = 0;
+            vertices_.destroy();
+            indices_.destroy();
+        }
+
+        // indices may be NULL
+        void draw(GLenum primitive, const gos_VERTEX* vertices, int num_vertices, const WORD* indices, int num_indices) {
+            const GLint first = (GLint)(vertices_.push(vertices, num_vertices * sizeof(gos_VERTEX), sizeof(gos_VERTEX)) / sizeof(gos_VERTEX));
+            const size_t offset = indices ? indices_.push(indices, num_indices * sizeof(WORD), sizeof(WORD)) : 0;
+            glBindVertexArray(vao_);
+            if(indices)
+                glDrawElementsBaseVertex(primitive, num_indices, GL_UNSIGNED_SHORT, BUFFER_OFFSET(offset), first);
+            else
+                glDrawArrays(primitive, first, num_vertices);
+        }
+
+        bool isPersistent() const { return vertices_.isPersistent() && indices_.isPersistent(); }
+
+    private:
+        GLuint vao_ = 0;
+        StreamBuffer vertices_;
+        StreamBuffer indices_;
+};
+
+// for everything else, attributes change with every draw call. Bound whenever nothing is being drawn
+static GLuint gVAO = 0;
+
 class gosMesh {
     public:
         typedef WORD INDEX_TYPE;
 
         static gosMesh* makeMesh(gosPRIMITIVETYPE prim_type, int vertex_capacity, int index_capacity = 0) {
-            GLuint vb = makeBuffer(GL_ARRAY_BUFFER, 0, sizeof(gos_VERTEX)*vertex_capacity, GL_DYNAMIC_DRAW);
-            if(!vb)
-                return NULL;
-
-            GLuint ib = 0;
-            if(index_capacity > 0) {
-                ib = makeBuffer(GL_ELEMENT_ARRAY_BUFFER, 0, sizeof(INDEX_TYPE)*index_capacity, GL_DYNAMIC_DRAW);
-                if(!ib)
-                    return NULL;
-            }
-
             gosMesh* mesh = new gosMesh(prim_type, vertex_capacity, index_capacity);
-            mesh->vb_ = vb;
-            mesh->ib_ = ib;
             mesh->pvertex_data_ = new gos_VERTEX[vertex_capacity];
             mesh->pindex_data_ = new INDEX_TYPE[index_capacity];
             return mesh;
@@ -437,9 +421,6 @@ class gosMesh {
 
             delete[] pmesh->pvertex_data_;
             delete[] pmesh->pindex_data_;
-
-            GLuint b[] = {pmesh->vb_, pmesh->ib_};
-            glDeleteBuffers(sizeof(b)/sizeof(b[0]), b);
             delete pmesh;
         }
 
@@ -468,12 +449,10 @@ class gosMesh {
         const gos_VERTEX* getVertices() const { return pvertex_data_; }
         const WORD* getIndices() const { return pindex_data_; }
 
-        int getIndexSizeBytes() const { return sizeof(INDEX_TYPE); }
-
         void rewind() { num_vertices_ = 0; num_indices_ = 0; }
 
-        void draw(gosRenderMaterial* material) const;
-        void drawIndexed(gosRenderMaterial* material) const;
+        // with its indices when it has any
+        void draw(gosVertexStream& stream, gosRenderMaterial* material) const;
 
 		static void drawIndexed(HGOSBUFFER ib, HGOSBUFFER vb, HGOSVERTEXDECLARATION vdecl, gosRenderMaterial* material);
 		static void drawIndexed(HGOSBUFFER ib, HGOSBUFFER vb, HGOSVERTEXDECLARATION vdecl);
@@ -492,8 +471,6 @@ class gosMesh {
             , pvertex_data_(NULL)    
             , pindex_data_(NULL)    
             , prim_type_(prim_type)
-            , vb_(-1)  
-            ,ib_(-1) 
          {
          }
 
@@ -504,32 +481,21 @@ class gosMesh {
         gos_VERTEX* pvertex_data_;
         INDEX_TYPE* pindex_data_;
         gosPRIMITIVETYPE prim_type_;
-
-        GLuint vb_;
-        GLuint ib_;
 };
 
 const std::string gosMesh::s_tex1 = std::string("tex1");
 const std::string gosMesh::s_tex2 = std::string("tex2");
 const std::string gosMesh::s_tex3 = std::string("tex3");
 
-void gosMesh::draw(gosRenderMaterial* material) const
+void gosMesh::draw(gosVertexStream& stream, gosRenderMaterial* material) const
 {
     gosASSERT(material);
 
-    if(num_vertices_ == 0)
+    if(num_vertices_ == 0 || (index_capacity_ > 0 && num_indices_ == 0))
         return;
 
-    updateBuffer(vb_, GL_ARRAY_BUFFER, pvertex_data_, num_vertices_*sizeof(gos_VERTEX), GL_DYNAMIC_DRAW_ARB);
-
     material->apply();
-
     material->setSamplerUnit(s_tex1, 0);
-
-	glBindBuffer(GL_ARRAY_BUFFER, vb_);
-    CHECK_GL_ERROR;
-
-    material->applyVertexDeclaration();
     CHECK_GL_ERROR;
 
     GLenum pt = GL_TRIANGLES;
@@ -547,59 +513,9 @@ void gosMesh::draw(gosRenderMaterial* material) const
             gosASSERT(0 && "Wrong primitive type");
     }
 
-    glDrawArrays(pt, 0, num_vertices_);
-
-    material->endVertexDeclaration();
-    material->end();
-
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-}
-
-void gosMesh::drawIndexed(gosRenderMaterial* material) const
-{
-    gosASSERT(material);
-
-    if(num_vertices_ == 0)
-        return;
-
-    updateBuffer(vb_, GL_ARRAY_BUFFER, pvertex_data_, num_vertices_*sizeof(gos_VERTEX), GL_DYNAMIC_DRAW);
-    updateBuffer(ib_, GL_ELEMENT_ARRAY_BUFFER, pindex_data_, num_indices_*sizeof(INDEX_TYPE), GL_DYNAMIC_DRAW);
-
-    material->apply();
-
-    material->setSamplerUnit(s_tex1, 0);
-
-	glBindBuffer(GL_ARRAY_BUFFER, vb_);
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib_);
+    stream.draw(pt, pvertex_data_, num_vertices_, index_capacity_ > 0 ? pindex_data_ : NULL, num_indices_);
+    glBindVertexArray(gVAO);
     CHECK_GL_ERROR;
-
-    material->applyVertexDeclaration();
-    CHECK_GL_ERROR;
-
-    GLenum pt = GL_TRIANGLES;
-    switch(prim_type_) {
-        case PRIMITIVE_POINTLIST:
-            pt = GL_POINTS;
-            break;
-        case PRIMITIVE_LINELIST:
-            pt = GL_LINES;
-            break;
-        case PRIMITIVE_TRIANGLELIST:
-            pt = GL_TRIANGLES;
-            break;
-        default:
-            gosASSERT(0 && "Wrong primitive type");
-    }
-
-    glDrawElements(pt, num_indices_, getIndexSizeBytes()==2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, NULL);
-
-    material->endVertexDeclaration();
-    material->end();
-
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
 }
 
 void gosMesh::drawIndexed(HGOSBUFFER ib, HGOSBUFFER vb, HGOSVERTEXDECLARATION vdecl, gosRenderMaterial* material)
@@ -629,7 +545,6 @@ void gosMesh::drawIndexed(HGOSBUFFER ib, HGOSBUFFER vb, HGOSVERTEXDECLARATION vd
 	glDrawElements(pt, ib->count_, index_size == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, NULL);
 
 	vdecl->end();
-	material->end();
 
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -657,9 +572,6 @@ void gosMesh::drawIndexed(HGOSBUFFER ib, HGOSBUFFER vb, HGOSVERTEXDECLARATION vd
 	glDrawElements(pt, ib->count_, index_size == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, NULL);
 
 	vdecl->end();
-
-	//material->end();
-	glUseProgram(0);
 
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -995,6 +907,10 @@ class gosRenderer {
             win_h_ = win_h;
 
             batch_type_ = BATCH_NONE;
+            states_applied_ = false;
+            for(int i = 0; i < 3; ++i)
+                boundTextures_[i] = boundSamplers_[i] = 0;
+            numTextureBinds_ = 0;
             in_frame_ = false;
             num_batches_ = 0;
             const char* env = getenv("MC2_NO_BATCHING"); // for comparisons
@@ -1265,6 +1181,15 @@ class gosRenderer {
 
         // states data
         RenderState curStates_;
+        // What OpenGL is set to, so that only changes are sent
+        bool states_applied_;       // false: unknown
+        RenderState appliedStates_;
+        GLuint boundTextures_[3];
+        GLuint boundSamplers_[3];
+        unsigned int numTextureBinds_; // getNumTextureBinds() when boundTextures_ was right
+        std::map<uint32_t, GLuint> samplers_;
+        GLuint getSampler(TexAddressMode address_mode, TexFilterMode filter, int anisotropy);
+
         RenderState renderStates_;
 
         static const int RENDER_STATES_STACK_SIZE = 16;
@@ -1299,6 +1224,7 @@ class gosRenderer {
 
 		vec4 render_viewport_;
         
+        gosVertexStream stream_;
         gosMesh* indexed_tris_;
         gosMesh* lines_;
         gosMesh* points_;
@@ -1325,9 +1251,10 @@ class gosRenderer {
 
 const std::string gosRenderer::s_Foreground = std::string("Foreground");
 
-static GLuint gVAO = 0;
-
 void gosRenderer::init() {
+    glGenVertexArrays(1, &gVAO);
+    glBindVertexArray(gVAO);
+
     initRenderStates();
 
     // x = 1/w; x =2*x - 1;
@@ -1343,6 +1270,13 @@ void gosRenderer::init() {
 
     // setup viewport
     setupViewport(true, 1.0f, true, 0, 0.0f, 0.0f, 1.0f, 1.0f);
+
+    // MC2_GL_VERSION: also without the extensions that version does not have
+    int maj, min;
+    if(!stream_.create(!graphics::get_forced_gl_version(&maj, &min))) {
+        STOP(("Could not create the vertex buffers\n"));
+    }
+    SPEW(("GRAPHICS", "Vertex streaming: %s\n", stream_.isPersistent() ? "persistent" : "replacing buffers"));
 
     // quads, triangles and indexed triangles
     indexed_tris_ = gosMesh::makeMesh(PRIMITIVE_TRIANGLELIST, 1024*10, 1024*10*3);
@@ -1395,8 +1329,6 @@ void gosRenderer::init() {
     }
 
 
-    glGenVertexArrays(1, &gVAO);
-
 
     pendingRequest = false;
 
@@ -1437,7 +1369,14 @@ void gosRenderer::destroy() {
     }
     textureList_.clear();
 
+    stream_.destroy();
     glDeleteVertexArrays(1, &gVAO);
+    gVAO = 0;
+
+    for(const auto& s : samplers_)
+        glDeleteSamplers(1, &s.second);
+    samplers_.clear();
+    glsl_program::unbind();
 
 }
 
@@ -1509,10 +1448,21 @@ void gosRenderer::applyRenderStates() {
     applyRenderStates(renderStates_);
 }
 
+GLuint gosRenderer::getSampler(TexAddressMode address_mode, TexFilterMode filter, int anisotropy) {
+    const uint32_t key = (uint32_t)address_mode | (uint32_t)filter << 8 | (uint32_t)(anisotropy > 1 ? anisotropy : 0) << 16;
+    const auto it = samplers_.find(key);
+    if(it != samplers_.end())
+        return it->second;
+    return samplers_[key] = createSampler(address_mode, filter, anisotropy);
+}
+
 void gosRenderer::applyRenderStates(const RenderState& states) {
 
+    const bool all = !states_applied_;
+    auto changed = [&](gos_RenderState s) { return all || appliedStates_[s] != states[s]; };
+
 	////////////////////////////////////////////////////////////////////////////////
-	switch (states[gos_State_Culling]) {
+	if (changed(gos_State_Culling)) switch (states[gos_State_Culling]) {
 		case gos_Cull_None: glDisable(GL_CULL_FACE); break;
 		case gos_Cull_CW:	
 		case gos_Cull_CCW:
@@ -1531,7 +1481,7 @@ void gosRenderer::applyRenderStates(const RenderState& states) {
 	curStates_[gos_State_Fog] = states[gos_State_Fog];
 
    ////////////////////////////////////////////////////////////////////////////////
-   switch(states[gos_State_ZWrite]) {
+   if(changed(gos_State_ZWrite)) switch(states[gos_State_ZWrite]) {
        case 0: glDepthMask(GL_FALSE); break;
        case 1: glDepthMask(GL_TRUE); break;
        default: gosASSERT(0 && "Wrong depth write value");
@@ -1539,33 +1489,37 @@ void gosRenderer::applyRenderStates(const RenderState& states) {
    curStates_[gos_State_ZWrite] = states[gos_State_ZWrite];
 
    ////////////////////////////////////////////////////////////////////////////////
-   if(0 == states[gos_State_ZCompare]) {
-       glDisable(GL_DEPTH_TEST);
-   } else {
-       glEnable(GL_DEPTH_TEST);
-   }
-   switch(states[gos_State_ZCompare]) {
-       case 0: glDepthFunc(GL_ALWAYS); break;
-       case 1: glDepthFunc(GL_LEQUAL); break;
-       case 2: glDepthFunc(GL_LESS); break;
-       default: gosASSERT(0 && "Wrong depth test value");
+   if(changed(gos_State_ZCompare)) {
+       if(0 == states[gos_State_ZCompare]) {
+           glDisable(GL_DEPTH_TEST);
+       } else {
+           glEnable(GL_DEPTH_TEST);
+       }
+       switch(states[gos_State_ZCompare]) {
+           case 0: glDepthFunc(GL_ALWAYS); break;
+           case 1: glDepthFunc(GL_LEQUAL); break;
+           case 2: glDepthFunc(GL_LESS); break;
+           default: gosASSERT(0 && "Wrong depth test value");
+       }
    }
    curStates_[gos_State_ZCompare] = states[gos_State_ZCompare];
 
    ////////////////////////////////////////////////////////////////////////////////
-   bool disable_blending = states[gos_State_AlphaMode] == gos_Alpha_OneZero;
-   if(disable_blending) {
-       glDisable(GL_BLEND);
-   } else {
-       glEnable(GL_BLEND);
-   }
-   switch(states[gos_State_AlphaMode]) {
-       case gos_Alpha_OneZero:          glBlendFunc(GL_ONE, GL_ZERO); break;
-       case gos_Alpha_OneOne:           glBlendFunc(GL_ONE, GL_ONE); break;
-       case gos_Alpha_AlphaInvAlpha:    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); break;
-       case gos_Alpha_OneInvAlpha:      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
-       case gos_Alpha_AlphaOne:         glBlendFunc(GL_SRC_ALPHA, GL_ONE); break;
-       default: gosASSERT(0 && "Wrong alpha mode value");
+   if(changed(gos_State_AlphaMode)) {
+       bool disable_blending = states[gos_State_AlphaMode] == gos_Alpha_OneZero;
+       if(disable_blending) {
+           glDisable(GL_BLEND);
+       } else {
+           glEnable(GL_BLEND);
+       }
+       switch(states[gos_State_AlphaMode]) {
+           case gos_Alpha_OneZero:          glBlendFunc(GL_ONE, GL_ZERO); break;
+           case gos_Alpha_OneOne:           glBlendFunc(GL_ONE, GL_ONE); break;
+           case gos_Alpha_AlphaInvAlpha:    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); break;
+           case gos_Alpha_OneInvAlpha:      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+           case gos_Alpha_AlphaOne:         glBlendFunc(GL_SRC_ALPHA, GL_ONE); break;
+           default: gosASSERT(0 && "Wrong alpha mode value");
+       }
    }
    curStates_[gos_State_AlphaMode] = states[gos_State_AlphaMode];
 
@@ -1592,29 +1546,28 @@ void gosRenderer::applyRenderStates(const RenderState& states) {
    if(filter == TFM_LNEAR_MIPMAP_LINEAR)
        filter = TFM_LINEAR;
 
-   // in this case does not necessaily mean, that state was set, because in OpenGL this is binded to texture (unless separate sampler state extension is used, which is not currently)
    curStates_[gos_State_Filter] = states[gos_State_Filter];
   
    ////////////////////////////////////////////////////////////////////////////////
    TexAddressMode address_mode = 
        states[gos_State_TextureAddress] == gos_TextureWrap ? TAM_REPEAT : TAM_CLAMP_TO_EDGE;
-   // in this case does not necessarily mean, that state was set, because in OpenGL this is binded to texture (unless separate sampler state extension is used, which is not currently)
    curStates_[gos_State_TextureAddress] = states[gos_State_TextureAddress];
 
    ////////////////////////////////////////////////////////////////////////////////
+   // uploads bind textures too, to whichever unit is active
+   const bool bindings_known = !all && numTextureBinds_ == getNumTextureBinds();
    uint32_t tex_states[] = { gos_State_Texture, gos_State_Texture2, gos_State_Texture3 };
    for(int i=0; i<sizeof(tex_states) / sizeof(tex_states[0]); ++i) {
        DWORD gosTextureHandle = states[tex_states[i]];
 
-       glActiveTexture(GL_TEXTURE0 + i);
-
        gosTexture* tex = gosTextureHandle == INVALID_TEXTURE_ID ? 0 : this->getTexture(gosTextureHandle);
        if(tex) {
-           glBindTexture(GL_TEXTURE_2D, tex->getTextureId());
-           setSamplerParams(tex->getTextureType(), address_mode,
-                   filter == TFM_LINEAR && tex->hasMipmaps() ? TFM_LNEAR_MIPMAP_LINEAR : filter);
-           if(tex->hasMipmaps())
-               setAnisotropy(tex->getTextureType(), filter == TFM_LINEAR ? Environment.anisotropy : 0);
+           const bool mipmaps = filter == TFM_LINEAR && tex->hasMipmaps();
+           const GLuint sampler = getSampler(address_mode, mipmaps ? TFM_LNEAR_MIPMAP_LINEAR : filter, mipmaps ? Environment.anisotropy : 0);
+           if(boundSamplers_[i] != sampler) {
+               glBindSampler(i, sampler);
+               boundSamplers_[i] = sampler;
+           }
 
            gosTextureInfo texinfo;
            tex->getTextureInfo(&texinfo);
@@ -1623,16 +1576,25 @@ void gosRenderer::applyRenderStates(const RenderState& states) {
                PAUSE((""));
            }
 
-       } else {
-           glBindTexture(GL_TEXTURE_2D, 0);
+       }
+       const GLuint texture = tex ? tex->getTextureId() : 0;
+       if(!bindings_known || boundTextures_[i] != texture) {
+           glActiveTexture(GL_TEXTURE0 + i);
+           glBindTexture(GL_TEXTURE_2D, texture);
+           boundTextures_[i] = texture;
        }
        curStates_[tex_states[i]] = gosTextureHandle;
    }
 
+   memcpy(appliedStates_, states, sizeof(appliedStates_));
+   states_applied_ = true;
+   numTextureBinds_ = getNumTextureBinds();
 }
 
 void gosRenderer::beginFrame()
 {
+    // the window was cleared, which sets some of them
+    states_applied_ = false;
     glBindVertexArray(gVAO);
     num_draw_calls_ = 0;
     num_batches_ = 0;
@@ -1643,6 +1605,7 @@ void gosRenderer::endFrame()
 {
     flushBatch();
     in_frame_ = false;
+    glsl_program::unbind();
 
     // check for file changes every half second
     // shader hot reload (stat()s every shader file) only when debugging
@@ -1778,7 +1741,7 @@ void gosRenderer::flushBatch()
         basic_material_->setTransform(projection_);
         basic_material_->setFogColor(fog_color_);
         basic_material_->setSpecular(specular);
-        lines_->draw(basic_material_);
+        lines_->draw(stream_, basic_material_);
         lines_->rewind();
     } else {
         gosRenderMaterial* mat = selectBasicRenderMaterial(batchStates_);
@@ -1787,7 +1750,7 @@ void gosRenderer::flushBatch()
         mat->setTransform(projection_);
         mat->setFogColor(fog_color_);
         mat->setSpecular(specular);
-        indexed_tris_->drawIndexed(mat);
+        indexed_tris_->draw(stream_, mat);
         indexed_tris_->rewind();
     }
 }
@@ -1838,7 +1801,7 @@ void gosRenderer::drawPoints(gos_VERTEX* vertices, int count) {
         basic_material_->setTransform(projection_);
 		basic_material_->setFogColor(fog_color_);
         basic_material_->setSpecular(curStates_[gos_State_Specular] != 0);
-        points_->draw(basic_material_);
+        points_->draw(stream_, basic_material_);
         points_->rewind();
     } 
 
@@ -1850,7 +1813,7 @@ void gosRenderer::drawPoints(gos_VERTEX* vertices, int count) {
     basic_material_->setTransform(projection_);
     basic_material_->setFogColor(fog_color_);
     basic_material_->setSpecular(curStates_[gos_State_Specular] != 0);
-    points_->draw(basic_material_);
+    points_->draw(stream_, basic_material_);
     points_->rewind();
 
     afterDrawCall();
@@ -2078,7 +2041,7 @@ void gosRenderer::drawText(const char* text) {
         applyRenderStates();
         gosRenderMaterial* mat = 
             curStates_[gos_State_Texture]!=0 ? basic_tex_material_ : basic_material_;
-        text_->draw(mat);
+        text_->draw(stream_, mat);
         text_->rewind();
     } 
 */
@@ -2187,7 +2150,7 @@ void gosRenderer::drawText(const char* text) {
 
     mat->setTransform(projection_);
     mat->setFogColor(fog_color_);
-    text_->draw(mat);
+    text_->draw(stream_, mat);
     text_->rewind();
 
     setRenderState(gos_State_Texture, prev_texture);
@@ -2294,6 +2257,15 @@ static void GLAPIENTRY OpenGLDebugLog(GLenum source, GLenum type, GLuint id, GLe
 }
 
 
+// The game can't go on without. Most players start it without a terminal, so tell them in a window
+void gos_NoRendererExit() {
+    static const char* message = "OpenMC2 needs OpenGL 3.3 or newer, which this computer does not offer.\n\n"
+        "Installing the current driver of the graphics card usually helps.";
+    fprintf(stderr, "%s\n", message);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenMC2", message, NULL);
+    exit(EXIT_FAILURE);
+}
+
 bool gos_CreateRenderer(HGOSWINDOW win, int w, int h) {
 
     gosASSERT(win);
@@ -2319,7 +2291,7 @@ bool gos_CreateRenderer(HGOSWINDOW win, int w, int h) {
     }
 
 	// synchronous debug output stalls the driver: debug builds or MC2_GL_DEBUG=1 only
-	if (gl_debug_enabled()) {
+	if (gl_debug_enabled() && GLEW_KHR_debug && GLEW_ARB_debug_output) {
 		glEnable(GL_DEBUG_OUTPUT);
 		glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
 		//glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 76, 1, "My debug group");
@@ -2334,9 +2306,8 @@ bool gos_CreateRenderer(HGOSWINDOW win, int w, int h) {
       //  return 1;
     //}
 
-    // shaders are compiled as GLSL 4.20 (they use layout(binding = N))
-    if(!glewIsSupported("GL_VERSION_4_2")) {
-        SPEW(("GRAPHICS", "Minimum required OpenGL version is 4.2, current: %s\n", (const char*)glGetString(GL_VERSION)));
+    if(!glewIsSupported("GL_VERSION_3_3")) {
+        SPEW(("GRAPHICS", "Minimum required OpenGL version is 3.3, current: %s\n", (const char*)glGetString(GL_VERSION)));
         return false;
     }
 
@@ -2346,18 +2317,22 @@ bool gos_CreateRenderer(HGOSWINDOW win, int w, int h) {
     int glsl_maj = 0, glsl_min = 0;
     sscanf(glsl_version, "%d.%d", &glsl_maj, &glsl_min);
 
-    if(glsl_maj < 4 || (glsl_maj==4 && glsl_min < 20) ) {
-        SPEW(("GRAPHICS", "Minimum required GLSL version is 4.20, current: %d.%d\n", glsl_maj, glsl_min));
+    // 3.30 is enough for the shaders, 4.20 is what they have always been compiled as
+    int glsl_version_number = glsl_maj * 100 + glsl_min;
+    int wanted_maj = 0, wanted_min = 0;
+    if(graphics::get_forced_gl_version(&wanted_maj, &wanted_min))
+        glsl_version_number = min(glsl_version_number, wanted_maj * 100 + wanted_min * 10);
+    if(glsl_version_number < 330) {
+        SPEW(("GRAPHICS", "Minimum required GLSL version is 3.30, current: %d.%d\n", glsl_maj, glsl_min));
         return false;
     }
+    s_glsl_version = glsl_version_number >= 420 ? 420 : 330;
 
     // texture data (e.g. single channel movie planes) is tightly packed, rows are not 4 byte aligned
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
 
-    char version[16] = {0};
-    snprintf(version, sizeof(version), "%d%d", glsl_maj, glsl_min);
-    SPEW(("GRAPHICS", "Using %s shader version\n", version));
+    SPEW(("GRAPHICS", "Using %d shader version\n", s_glsl_version));
 
 
     g_gos_renderer = new gosRenderer(ctx, win, w, h);

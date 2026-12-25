@@ -50,6 +50,8 @@ jobs:
         run: |
           MC2_GL_DEBUG=1 xvfb-run -a -s "-screen 0 1280x1024x24" build/relwithdebinfo/out/tests/mc2_gl_tests
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" build/relwithdebinfo/out/tests/mc2_render_tests
+          # the oldest OpenGL the game runs on
+          MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" build/relwithdebinfo/out/tests/mc2_render_tests
 
       - name: Startup smoke test (Xvfb, software OpenGL)
         run: tests/smoke_startup.sh build/relwithdebinfo/mc2 build/relwithdebinfo/out/res/libmc2res_64.so

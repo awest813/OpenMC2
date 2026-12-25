@@ -9,7 +9,7 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 aRGBLight;
 layout(location = 3) in vec2 texcoord;
 
-layout (binding = 1, std140) uniform mesh_data
+UNIFORM_BLOCK(1) uniform mesh_data
 { 
   vec4 ambient;
   vec4 diffuse;
@@ -71,7 +71,7 @@ void main(void)
             hot_pink_.rgb, hot_yellow_.rgb, hot_green_.rgb);
 
 #if ENABLE_VERTEX_LIGHTING
-    const int lights_index = int(light_offset_.x);
+    int lights_index = int(light_offset_.x);
     VertexLight = calc_light(lights_index, Normal, base_light);
 #else
     VertexLight = base_light;

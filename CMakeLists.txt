@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # comma or semicolon separated list, e.g. -DMC2_SANITIZE=address,undefined
 set(MC2_SANITIZE "" CACHE STRING "Sanitizers to enable (GCC/Clang only), e.g. address,undefined")
+set(MC2_ARCH "" CACHE STRING "Processor to build for, e.g. native or x86-64-v3 (AVX2 with Visual Studio). Empty: every 64 bit one")
 option(MC2_BUILD_TESTS "Build the unit tests (run with ctest)" ON)
 
 include(CMakeToolsHelpers OPTIONAL)
@@ -49,6 +50,12 @@ if(NOT MSVC)
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsigned-char")
         set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsigned-char")
     endif()
+    # GCC would use fused multiply-add where the processor has it (all ARM, x86 with MC2_ARCH), which
+    # rounds differently: the simulation should do the same everywhere
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffp-contract=off")
+    if(MC2_ARCH)
+        add_compile_options(-march=${MC2_ARCH})
+    endif()
     if(MC2_SANITIZE)
         string(REPLACE ";" "," MC2_SANITIZE_LIST "${MC2_SANITIZE}")
         add_compile_options(-fsanitize=${MC2_SANITIZE_LIST} -fno-omit-frame-pointer)
@@ -58,6 +65,9 @@ endif()
 # -Wno-unused-local-typedefs - to disable "typedef was ignored on this declaration"
 
 if(MSVC)
+	if(MC2_ARCH)
+		add_compile_options(/arch:${MC2_ARCH})
+	endif()
 	add_definitions(-DPLATFORM_WINDOWS)
 	add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 	message("Compiling on M$ Windows")

@@ -169,9 +169,23 @@ GLint getTextureFilterMode(TexFilterMode filter_mode) {
     return textureFilterMode[filter_mode];
 }
 
+static unsigned int texture_binds = 0;
+
+void bindTexture2D(GLuint id)
+{
+    glBindTexture(GL_TEXTURE_2D, id);
+    ++texture_binds;
+}
+
+unsigned int getNumTextureBinds()
+{
+    return texture_binds;
+}
+
 void destroyTexture(Texture* tex)
 {
     assert(tex);
+    ++texture_binds; // the id may be used again for another one
 
     if(tex->isValid())
         glDeleteTextures(1, &tex->id);
@@ -182,7 +196,7 @@ Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata)
 {
 	GLuint texID;
 	glGenTextures(1, &texID);
-	glBindTexture(GL_TEXTURE_2D, texID);
+	bindTexture2D(texID);
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
@@ -208,7 +222,7 @@ Texture create2DTexture(int w, int h, TexFormat fmt, const uint8_t* texdata)
 void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool opaque)
 {
 	const int levels = mipmap::num_levels(t.w, t.h);
-	glBindTexture(GL_TEXTURE_2D, t.id);
+	bindTexture2D(t.id);
 
 	std::vector<uint8_t> level;
 	int w = t.w, h = t.h;
@@ -220,14 +234,14 @@ void uploadMipmaps(const Texture& t, const uint8_t* pixels, GLenum format, bool 
 	}
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
 	CHECK_GL_ERROR
-	glBindTexture(GL_TEXTURE_2D, 0);
+	bindTexture2D(0);
 }
 
 Texture createDynamicTexture(int w, int h, TexFormat fmt)
 {
 	GLuint texID;
 	glGenTextures(1, &texID);
-	glBindTexture(GL_TEXTURE_2D, texID);
+	bindTexture2D(texID);
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
@@ -291,7 +305,7 @@ Texture createPBO(int w, int h, GLenum fmt, int el_size)
 
 void updateTexture(const Texture& t, void* pdata, TexFormat pdata_format/*= TF_COUNT*/) {
 
-	glBindTexture(GL_TEXTURE_2D, t.id);
+	bindTexture2D(t.id);
     assert(t.fmt_ != TF_NONE && "t.format is deprecated");
     if(t.fmt_ != TF_NONE) {
         // TODO: keep this all in platform dependent data of texture
@@ -309,49 +323,42 @@ void updateTexture(const Texture& t, void* pdata, TexFormat pdata_format/*= TF_C
 	    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t.w, t.h, 0, t.format, GL_UNSIGNED_BYTE, pdata);
         CHECK_GL_ERROR
     }
-	glBindTexture(GL_TEXTURE_2D, 0);
+	bindTexture2D(0);
 }
 
-void setSamplerParams(TexType tt, TexAddressMode address_mode, TexFilterMode filter) {
+GLuint createSampler(TexAddressMode address_mode, TexFilterMode filter, int anisotropy) {
 
-    GLuint tex_type = getTexType(tt);
+	GLint tam = getTextureAddressMode(address_mode);
+	GLint tfm = getTextureFilterMode(filter);
 
-    GLint tam = getTextureAddressMode(address_mode);
-    GLint tfm = getTextureFilterMode(filter);
-
-	glTexParameteri(tex_type, GL_TEXTURE_WRAP_S, tam);
-	glTexParameteri(tex_type, GL_TEXTURE_WRAP_T, tam);
-	glTexParameteri(tex_type, GL_TEXTURE_WRAP_R, tam);
+	GLuint sampler = 0;
+	glGenSamplers(1, &sampler);
+	glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, tam);
+	glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, tam);
+	glSamplerParameteri(sampler, GL_TEXTURE_WRAP_R, tam);
 
 	// mipmaps are for minification only
 	const bool nearest = filter == TFM_NEAREST || filter == TFM_NEAREST_MIPMAP_NEAREST || filter == TFM_NEAREST_MIPMAP_LINEAR;
-	glTexParameteri(tex_type, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-	glTexParameteri(tex_type, GL_TEXTURE_MIN_FILTER, tfm);
+	glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+	glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, tfm);
 
-}
-
-void setAnisotropy(TexType tt, int samples) {
-
-    static GLfloat max_samples = -1.0f;
-    if(max_samples < 0.0f) {
-        max_samples = 1.0f;
-        if(GLEW_EXT_texture_filter_anisotropic)
-            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &max_samples);
-    }
-    if(max_samples <= 1.0f)
-        return;
-    const GLfloat wanted = samples > 1 ? (GLfloat)samples : 1.0f;
-    glTexParameterf(getTexType(tt), GL_TEXTURE_MAX_ANISOTROPY_EXT, wanted < max_samples ? wanted : max_samples);
+	if(anisotropy > 1 && GLEW_EXT_texture_filter_anisotropic) {
+		GLfloat max_samples = 1.0f;
+		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &max_samples);
+		glSamplerParameterf(sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, anisotropy < max_samples ? (GLfloat)anisotropy : max_samples);
+	}
+	CHECK_GL_ERROR
+	return sampler;
 }
 
 void getTextureData(const Texture& t, int lod, unsigned char* poutdata, TexFormat format/*= TF_COUNT*/) {
 
-    glBindTexture(GL_TEXTURE_2D, t.id);
+    bindTexture2D(t.id);
     GLenum fmt = (format == TF_COUNT) ? textureFormats[t.fmt_] : textureFormats[format];
     GLenum ch_type = textureFormatChannelType[t.fmt_];
     glGetTexImage(GL_TEXTURE_2D, lod, fmt, ch_type, poutdata);
     CHECK_GL_ERROR
-    glBindTexture(GL_TEXTURE_2D, 0);
+    bindTexture2D(0);
 }
 
 void draw_quad(float x0, float y0, float x1, float y1)
@@ -381,7 +388,7 @@ void applyTexture(glsl_program* program, int unit, const char* name, GLuint texi
 	if(program->samplers_.count( name ))
 	{
 		glActiveTexture(GL_TEXTURE0 + unit);
-		glBindTexture(GL_TEXTURE_2D, texid);
+		bindTexture2D(texid);
 		glUniform1i(program->samplers_[ name ]->index_, unit);
         CHECK_GL_ERROR
 	}
@@ -393,7 +400,7 @@ void applyPBO(glsl_program* program, int unit, const char* name, const Texture p
 	{
 		assert(pbo.h==tex.h && pbo.w==tex.w && pbo.format==tex.format);
 		glActiveTexture(GL_TEXTURE0 + unit);
-		glBindTexture(GL_TEXTURE_2D, tex.id);
+		bindTexture2D(tex.id);
 		glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo.id);
 		glTexImage2D(GL_TEXTURE_2D, 0, pbo.format, pbo.w, pbo.h, 0, pbo.format, GL_UNSIGNED_BYTE, 0);
 		glUniform1i(program->samplers_[ name ]->index_, unit);
@@ -467,7 +474,7 @@ void updateBuffer(GLuint buf, GLenum target, const GLvoid* buffer_data, GLsizei 
 void draw_textured_cube(GLuint textureId)
 {
 	glEnable(GL_TEXTURE_2D);
-	glBindTexture(GL_TEXTURE_2D, textureId);
+	bindTexture2D(textureId);
 
 	glColor4f(1, 1, 1, 1);
 	glBegin(GL_TRIANGLES);
@@ -539,7 +546,7 @@ void draw_textured_cube(GLuint textureId)
 	glEnd();
 
 	if(textureId)
-		glBindTexture(GL_TEXTURE_2D, 0);
+		bindTexture2D(0);
 }
 
 
@@ -558,7 +565,7 @@ Texture load_texture_from_file(const char* texName)
 	GLenum format = bpp==3 ? GL_RGB : GL_RGBA;
 
 	glGenTextures(1, &t.id);
-	glBindTexture(GL_TEXTURE_2D, t.id);
+	bindTexture2D(t.id);
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
@@ -574,7 +581,7 @@ Texture load_texture_from_file(const char* texName)
 	t.format = format;
 	t.depth = 1;
 
-	glBindTexture(GL_TEXTURE_2D, 0);
+	bindTexture2D(0);
 	
 	delete fontTexture_;
 

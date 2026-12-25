@@ -3,6 +3,13 @@
 
 #define SCENE_DATA_ATTACHMENT_SLOT  1
 
+// GLSL 3.30 does not know binding, gosRenderMaterial::onLoad sets the same
+#if __VERSION__ >= 420
+#define UNIFORM_BLOCK(slot) layout (binding = slot, std140)
+#else
+#define UNIFORM_BLOCK(slot) layout (std140)
+#endif
+
 struct SceneData_t {
    float fogStart;
    float fogFull;
@@ -13,15 +20,15 @@ struct SceneData_t {
    vec4 baseVertexColor;
 };
 
-layout (binding = SCENE_DATA_ATTACHMENT_SLOT, std140) uniform SceneData
+UNIFORM_BLOCK(SCENE_DATA_ATTACHMENT_SLOT) uniform SceneData
 {
     SceneData_t g_scene;
 };
 
 float calc_fog_factor(in vec3 wpos, in vec3 cam_pos)
 {
-    const float fogStart = g_scene.fogStart;
-    const float fogFull = g_scene.fogFull;
+    float fogStart = g_scene.fogStart;
+    float fogFull = g_scene.fogFull;
 
     float eyeDistance = length(wpos - cam_pos.xyz);
     float haze_factor = 

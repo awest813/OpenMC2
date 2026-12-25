@@ -4,6 +4,7 @@
 #include <windows.h>
 #endif
 #include <stdio.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <SDL2/SDL.h>
 #include <GL/glew.h>
@@ -119,7 +120,7 @@ RenderWindow* create_window(
     // COMPATIBILITY, ES,...
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     //SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
-    // 4.2 to match the GLSL version the shaders are compiled with (#version 420)
+    // tried first, see init_render_context
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
 
@@ -296,12 +297,41 @@ void swap_window(RenderWindowHandle h)
 }
 
 //==============================================================================
+bool is_window_minimized(RenderWindowHandle h)
+{
+    return (SDL_GetWindowFlags(h->window_) & SDL_WINDOW_MINIMIZED) != 0;
+}
+
+//==============================================================================
+bool get_forced_gl_version(int* major, int* minor)
+{
+    const char* env = getenv("MC2_GL_VERSION");
+    return env && sscanf(env, "%d.%d", major, minor) == 2;
+}
+
+//==============================================================================
 RenderContextHandle init_render_context(RenderWindowHandle render_window)
 {
     RenderWindow* rw = (RenderWindow*)render_window;
     assert(rw && rw->window_);
 
-    SDL_GLContext glcontext = SDL_GL_CreateContext(rw->window_);
+    // Drivers return the newest version that is compatible with the one asked for. 4.1 is the last one
+    // of macOS, 3.3 is what graphics chips from about 2010 have
+    static const int versions[][2] = { { 4, 2 }, { 4, 1 }, { 3, 3 } };
+    int forced_major = 0, forced_minor = 0;
+    const bool forced = get_forced_gl_version(&forced_major, &forced_minor);
+
+    SDL_GLContext glcontext = NULL;
+    for (const auto& v : versions) {
+        if (forced && v[0] * 10 + v[1] > forced_major * 10 + forced_minor)
+            continue;
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, v[0]);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, v[1]);
+        glcontext = SDL_GL_CreateContext(rw->window_);
+        if (glcontext)
+            break;
+        log_info("No OpenGL %d.%d: %s\n", v[0], v[1], SDL_GetError());
+    }
     if (!glcontext ) {
         fprintf(stderr, "SDL_GL_CreateContext(): %s\n", SDL_GetError());
         return NULL;

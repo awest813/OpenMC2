@@ -1,4 +1,4 @@
-// Draws with the game's renderer and looks at the pixels. Needs a display, OpenGL 4.2 and the shaders
+// Draws with the game's renderer and looks at the pixels. Needs a display, OpenGL 3.3 and the shaders
 // directory, exits with 77 ("skipped" for CTest) when there is no such OpenGL.
 #ifdef _WIN32
 #define NOMINMAX // doctest uses std::min and std::max
@@ -13,6 +13,8 @@
 #include "gameos.hpp"
 #include "gos_font.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -645,6 +647,59 @@ TEST_CASE("3D shapes: the same colours as TG_Shape::MultiTransformShape")
     gos_DestroyBuffer(scene_buffer);
 }
 
+TEST_CASE("Vertex streaming: right after going around its buffers many times")
+{
+    // 8 MB of vertices are about 27 of these draw calls
+    std::vector<gos_VERTEX> v(9000, vertex(0, 0, 0.5f, 0, 0, 0xff0000ff));
+    for (int frame = 0; frame < 40; ++frame) {
+        std::vector<DWORD> colours;
+        const std::vector<uint32_t> pixels = render([&]() {
+            default_states();
+            for (int i = 0; i < 8; ++i) {
+                // everything is in one pixel, but for the last two triangles
+                const DWORD colour = 0xff000000 | (DWORD)(frame * 8 + i + 1) * 0x010305;
+                const float x = i * 40.0f;
+                const gos_VERTEX quad[] = { vertex(x, 0, 0.5f, 0, 0, colour), vertex(x + 40, 0, 0.5f, 0, 0, colour), vertex(x + 40, H, 0.5f, 0, 0, colour),
+                    vertex(x, 0, 0.5f, 0, 0, colour), vertex(x + 40, H, 0.5f, 0, 0, colour), vertex(x, H, 0.5f, 0, 0, colour) };
+                std::copy(quad, quad + 6, v.end() - 6);
+                // different states, so that nothing is batched
+                gos_SetRenderState(gos_State_ZCompare, i & 1);
+                gos_DrawTriangles(v.data(), (int)v.size());
+                colours.push_back(colour);
+            }
+        });
+        for (int i = 0; i < 8; ++i)
+            REQUIRE(pixels[(size_t)H / 2 * W + i * 40 + 20] == colours[i]);
+    }
+}
+
+// Not run by default: mc2_render_tests -ns -tc="Benchmark*". Tiny triangles, so it is the work per draw
+// call that counts and not the filling
+TEST_CASE("Benchmark: many batches in a frame" * doctest::skip())
+{
+    const DWORD textures[] = { make_texture(16, 0, [](int, int) { return (DWORD)0xffffffff; }), make_texture(16, 0, [](int, int) { return (DWORD)0xff808080; }) };
+    std::vector<gos_VERTEX> v;
+    for (int i = 0; i < 24; ++i)
+        v.push_back(vertex(10.0f + (i % 3 == 1), 10.0f + (i % 3 == 2), 0.5f, 0, 0, 0xffffffff));
+    const int FRAMES = 60, BATCHES = 3000;
+    double best = 1e9;
+    for (int frame = 0; frame < FRAMES; ++frame) {
+        const auto start = std::chrono::steady_clock::now();
+        gos_RendererBeginFrame();
+        default_states();
+        for (int i = 0; i < BATCHES; ++i) {
+            gos_SetRenderState(gos_State_Texture, textures[i & 1]);
+            gos_DrawTriangles(v.data(), (int)v.size());
+        }
+        gos_RendererEndFrame();
+        glFinish();
+        best = std::min(best, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() / BATCHES);
+    }
+    printf("%.2f us per batch, %s\n", best, (const char*)glGetString(GL_RENDERER));
+    for (DWORD t : textures)
+        gos_DestroyTexture(t);
+}
+
 TEST_CASE("Anti-aliasing: the window has the samples asked for")
 {
     GLint samples = 0;
@@ -665,8 +720,8 @@ int main(int argc, char** argv)
     // is there an OpenGL the game can run on?
     {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_Window* window = SDL_CreateWindow("test", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
         SDL_GLContext context = window ? SDL_GL_CreateContext(window) : NULL;
         GLint major = 0, minor = 0;
@@ -678,8 +733,8 @@ int main(int argc, char** argv)
         if (window)
             SDL_DestroyWindow(window);
         SDL_GL_ResetAttributes();
-        if (major * 10 + minor < 42) {
-            printf("skipped, OpenGL 4.2 is needed\n");
+        if (major * 10 + minor < 33) {
+            printf("skipped, OpenGL 3.3 is needed\n");
             SDL_Quit();
             return 77;
         }

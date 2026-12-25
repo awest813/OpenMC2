@@ -6,3 +6,4 @@ Exec=mc2
 Icon=openmc2
 Categories=Game;StrategyGame;
 Terminal=false
+PrefersNonDefaultGPU=true

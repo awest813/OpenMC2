@@ -45,6 +45,9 @@ under `build/relwithdebinfo/out/` (`out/res/libmc2res_64.so`, `out/data_tools/`,
 Other presets: `debug`, `release`, and `asan` (Debug build with AddressSanitizer + UBSan).
 Run `cmake --list-presets` to see them all.
 
+The programs run on every 64 bit processor. For the one in your computer only, add `-DMC2_ARCH=native`
+(or for example `-DMC2_ARCH=x86-64-v3`) to the first command.
+
 Unit tests (in `tests/`) are built by default and run with:
 ```
 ctest --test-dir build/relwithdebinfo --output-on-failure
@@ -66,6 +69,16 @@ Copy `mc2` executable and the `shaders` folder to your executable folder of pref
 ```
 cp -r mc2 ../shaders <mc2exe location>
 ```
+
+## Graphics problems and speed
+These environment variables help to find out what is going on:
+
+| Variable | |
+|---|---|
+| `MC2_STATS=1` | Writes every five seconds how long the game logic, drawing, the GPU and the display took |
+| `MC2_GL_VERSION=3.3` | Uses nothing newer than that version of OpenGL |
+| `MC2_GL_DEBUG=1` | Reports OpenGL errors, slow |
+| `MC2_NO_BATCHING=1` | Sends every draw call on its own |
 
 ## Resource library
 ```

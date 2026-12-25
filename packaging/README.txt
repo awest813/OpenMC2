@@ -14,7 +14,7 @@ Linux (AppImage)
 Instead of moving files, the environment variable MC2_DATA_DIR can be set to the folder with the game files.
 
 The first start only checks the graphics card and ends. Start the game again after that.
-A graphics card and driver with OpenGL 4.2 are needed.
+A graphics card and driver with OpenGL 3.3 are needed.
 
 Settings and save games are kept in .mechcommander2 in your home folder (%USERPROFILE% on Windows).
 

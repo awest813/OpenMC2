@@ -161,6 +161,15 @@ float MaxMinUV = 8.0f;
 DWORD BaseVertexColor = 0x00000000;		//This color is applied to all vertices in game as Brightness correction.
 
 enum ProcType { CPU_UNKNOWN, CPU_PENTIUM, CPU_MMX, CPU_KATMAI };
+#ifdef PLATFORM_WINDOWS
+// Notebooks with two graphics chips: the drivers of NVIDIA and AMD look for these in the .exe and use the
+// fast one. Linux has PrefersNonDefaultGPU in packaging/openmc2.desktop
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 ProcType Processor = CPU_PENTIUM;		//Needs to be set when GameOS supports ProcessorID -- MECHCMDR2
 extern float frameRate;
 void EnterWindowMode();
@@ -1771,11 +1780,11 @@ void __stdcall InitializeGameEngine()
         HGOSWINDOW win = gos_CreateWindow(Environment.screenWidth, Environment.screenHeight, 24, Environment.displayIndex);
         if(!win) {
             SPEW(("[INIT]", "Failed to create window\n"));
-            return;
+            gos_NoRendererExit();
         }
         if(false == gos_CreateRenderer(win, Environment.screenWidth, Environment.screenHeight)) {
             SPEW(("[INIT]", "Failed to create renderer\n"));
-            return;
+            gos_NoRendererExit();
         }
 
 		//-------------------------------------------------------------

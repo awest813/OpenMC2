@@ -61,6 +61,7 @@ struct glsl_sampler
 	SamplerType type_;
 	std::string name_;
 	GLint index_;
+	GLint unit_; // texture unit it was last set to
 };
 
 struct glsl_shader
@@ -106,6 +107,7 @@ struct glsl_program {
 
     bool reload();
     void apply();
+    static void unbind();
 
     bool setFloat(const char* name, const float v);
     bool setFloat2(const char* name, const float v[2]);
@@ -142,5 +144,6 @@ private:
     static UNIFORM_FUNC uniformFuncs[15];
 
     bool is_valid_;
+    static GLuint s_current_; // the program in use
 };
 

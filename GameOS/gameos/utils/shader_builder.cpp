@@ -432,6 +432,7 @@ void parse_uniforms(GLuint pprogram, glsl_program::UniArr_t* puniforms, glsl_pro
 			glsl_sampler* psampler = new glsl_sampler;
 			psampler->index_ =  glGetUniformLocation(pprogram, buf);
 			psampler->name_ = buf;
+			psampler->unit_ = 0;
 			psampler->type_ = (SamplerType)(type - GL_SAMPLER_1D);
 
 			assert(psampler->type_ <= SAMPLER_2D_SHADOW);
@@ -677,20 +678,27 @@ glsl_program::~glsl_program()
 {
     if(shp_)
     {
-		glsl_shader* pipeline[] = { vsh_, hsh_, dsh_, gsh_, fsh_ };
-		for(uint32_t i=0; i< sizeof(pipeline)/sizeof(pipeline[0]); ++i)
-		{
-			if(!pipeline[i]) continue;
-
-			glDetachShader(shp_, pipeline[i]->shader_);
-		}
+		// the shaders were detached after linking
+        if(s_current_ == shp_)
+            unbind();
         glDeleteProgram(shp_);
 	}
 }
 
+GLuint glsl_program::s_current_ = 0;
+
+void glsl_program::unbind()
+{
+    glUseProgram(0);
+    s_current_ = 0;
+}
+
 void glsl_program::apply()
 {
-    glUseProgram(shp_);
+    if(s_current_ != shp_) {
+        glUseProgram(shp_);
+        s_current_ = shp_;
+    }
 
     UniArr_t::iterator it = uniforms_.begin(); 
     UniArr_t::iterator end = uniforms_.end(); 
@@ -703,8 +711,7 @@ void glsl_program::apply()
                 ((UNIFORM_MAT_FUNC) uniformFuncs[puni->type_])(puni->index_, puni->num_el_, GL_TRUE, (float *) puni->data_);
             } else {
                 uniformFuncs[puni->type_](puni->index_, puni->num_el_, (float *) puni->data_);
-                if(GL_INVALID_OPERATION == glGetError())
-                    log_error("Error setting variable\n");
+                CHECK_GL_ERROR // only when debugging: glGetError makes the driver wait for its own thread
             }
             puni->is_dirty_ = false;
         }
@@ -771,13 +778,22 @@ bool glsl_program::is_valid()
 }
 
 //=====================================================================================================================================
+// most are the same for every draw call of a frame, those are not sent again
+static void set_uniform(glsl_uniform* puni, const void* v)
+{
+    const size_t size = constantSizes[puni->type_] * puni->num_el_;
+    if(!puni->is_dirty_ && memcmp(puni->data_, v, size) == 0)
+        return;
+    memcpy(puni->data_, v, size);
+    puni->is_dirty_ = true;
+}
+
 bool glsl_program::setFloat(const char* name, const float v)
 {
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_FLOAT)
     {
-        memcpy(it->second->data_, &v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, &v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -788,8 +804,7 @@ bool glsl_program::setFloat2(const char* name, const float v[2])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_VEC2)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -800,8 +815,7 @@ bool glsl_program::setFloat3(const char* name, const float v[3])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_VEC3)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -813,8 +827,7 @@ bool glsl_program::setFloat4(const std::string& name, const float v[4])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_VEC4)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name.c_str());
@@ -832,8 +845,7 @@ bool glsl_program::setInt(const char* name, const int v)
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_INT)
     {
-        memcpy(it->second->data_, &v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, &v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -844,8 +856,7 @@ bool glsl_program::setInt2(const char* name, const int v[2])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_IVEC2)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -856,8 +867,7 @@ bool glsl_program::setInt3(const char* name, const int v[3])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_IVEC3)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -868,8 +878,7 @@ bool glsl_program::setInt4(const char* name, const int v[4])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_IVEC4)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -881,8 +890,7 @@ bool glsl_program::setMat2(const char* name, const float v[4])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_MAT2)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -893,8 +901,7 @@ bool glsl_program::setMat3(const char* name, const float v[9])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_MAT3)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -905,8 +912,7 @@ bool glsl_program::setMat4(const char* name, const float v[16])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_MAT4)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name);
@@ -918,8 +924,7 @@ bool glsl_program::setMat4(const std::string& name , const float v[16])
     UniArr_t::iterator it = uniforms_.find(name);
     if(it!=uniforms_.end() && it->second->type_ == CONSTANT_MAT4)
     {
-        memcpy(it->second->data_, v, constantSizes[it->second->type_] * it->second->num_el_);
-        it->second->is_dirty_ = true;
+        set_uniform(it->second, v);
         return true;
     }
 	log_error("Type mismatch: %s\n", name.c_str());

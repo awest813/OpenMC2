@@ -17,10 +17,10 @@ uint32_t* TextureLock::lock(const Texture& tex, bool read_only)
 
     if(!copy_valid_) {
         pixels_.resize((size_t)tex.w * tex.h);
-        glBindTexture(GL_TEXTURE_2D, tex.id);
+        bindTexture2D(tex.id);
         glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_BYTE, pixels_.data());
         CHECK_GL_ERROR
-        glBindTexture(GL_TEXTURE_2D, 0);
+        bindTexture2D(0);
     }
     return pixels_.data();
 }
@@ -28,10 +28,10 @@ uint32_t* TextureLock::lock(const Texture& tex, bool read_only)
 void TextureLock::unlock(const Texture& tex)
 {
     if(!read_only_) {
-        glBindTexture(GL_TEXTURE_2D, tex.id);
+        bindTexture2D(tex.id);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex.w, tex.h, GL_BGRA, GL_UNSIGNED_BYTE, pixels_.data());
         CHECK_GL_ERROR
-        glBindTexture(GL_TEXTURE_2D, 0);
+        bindTexture2D(0);
     }
 
     // Keep the pixels only if they are exactly what reading the texture back would give: nothing stops

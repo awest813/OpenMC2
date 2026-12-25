@@ -750,7 +750,7 @@ void MoveChunk::build (MoverPtr mover, MovePathPtr path1, MovePathPtr path2) {
 				long numAdditionalSteps = (MOVECHUNK_NUM_STEPS + 1) - numSteps;
 				if (path2->numSteps < numAdditionalSteps)
 					numAdditionalSteps = path2->numSteps;
-				for (long i = 0; i < numAdditionalSteps; i++) {
+				for (long i = 0; (i < numAdditionalSteps) && (curStep <= MOVECHUNK_NUM_STEPS); i++) {
 					Assert(curStep <= MOVECHUNK_NUM_STEPS, curStep, " MoveChunk.build: path2 and bad curStep > MOVECHUNK_NUM_STEPS ");
 					stepPos[curStep][0] = path2->stepList[i].cell[0];
 					stepPos[curStep][1] = path2->stepList[i].cell[1];
