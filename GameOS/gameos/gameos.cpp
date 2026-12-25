@@ -216,7 +216,13 @@ void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP Heap/* = 0*/)
 
 void* __stdcall gos_MallocOnHeap(size_t bytes, HGOSHEAP Heap)
 {
+    // The original's heaps took zeroed pages from Windows and were emptied after each mission, so what the game
+    // forgets to set was nearly always 0. Debug builds do not clear, there the sanitizers are to find such places
+#ifdef NDEBUG
+    void* ptr = calloc(1, bytes ? bytes : 1);
+#else
     void* ptr = malloc(bytes);
+#endif
     if(ptr)
         heap_blocks::add(ptr, Heap);
     return ptr;

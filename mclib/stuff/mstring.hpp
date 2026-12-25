@@ -515,7 +515,7 @@ namespace Stuff {
 
 		static int andAway[3] = {0x000000ff, 0x0000ffff, 0x00ffffff };
 
-		IteratorPosition ret = 0;
+		DWORD ret = 0; // wraps around
 
 		/*register*/ int i, r, len = stringLength >> 2;
 

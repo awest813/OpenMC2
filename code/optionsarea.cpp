@@ -17,7 +17,8 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"gamesound.h"
 #include"loadscreen.h"
 #include"utils/ui_layout.h"
-#include<algorithm>
+#include <algorithm>
+#include <string>
 
 #ifndef GAMESOUND_H
 #include"gamesound.h"
@@ -615,8 +616,18 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 		{
 			const char *deviceName = (const char*)gos_GetMachineInformation( gos_Info_GetDeviceName, i);
 		
-			//Save name to other string here.
-			cardList.AddItem( deviceName, 0xffffffff );
+			// OpenGL adds driver details after the name, "AMD Radeon RX 6800 (radeonsi, ...)" or
+			// "NVIDIA GeForce RTX 3070/PCIe/SSE2", and there is one line of 236 pixels
+			std::string name = deviceName ? deviceName : "";
+			name = name.substr( 0, name.find_first_of( "(/", 1 ) );
+			if ( name.size() > 28 )
+				name.resize( 28 );
+			while ( !name.empty() && name.back() == ' ' )
+				name.pop_back();
+			cardList.AddItem( name.c_str(), 0xffffffff );
+			aListItem* pItem = cardList.ListBox().GetItem( cardList.ListBox().GetItemCount() - 1 );
+			if ( pItem && pItem->width() < 236 )
+				pItem->resize( 236, pItem->height() );
 
 			if ( Environment.FullScreenDevice == i )
 				cardList.SelectItem( usableCardCount );

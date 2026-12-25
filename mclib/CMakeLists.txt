@@ -86,7 +86,8 @@ set(SOURCES ${SOURCES}
 include_directories(${COMMON_INCLUDE_DIRS} "./mclib" "../Editor" "../DirectX8/include" "./")
 include_directories(${THIRDPARTY_INCLUDE_DIRS})
 
-add_definitions(-DBGR)
+# BGR must not be defined, the original's MCLib.vcproj does not either: all paint colours come as RGB, and
+# with it a red 'Mech is painted blue
 add_library(mclib ${SOURCES})
 
 

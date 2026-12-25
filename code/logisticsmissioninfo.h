@@ -126,25 +126,25 @@ class LogisticsMissionInfo
 			EString description;
 			EString purchaseFileName;
 			EString videoName;
-			bool mandatory;
-			bool completePrevious;
-			bool completed;
-			long resourcePoints;
-			long additionalCBills;
-			long dropWeight;
-			bool playLogistics;
-			bool playSalvage;
-			bool playPilotPromotion;
-			bool playPurchasing;
-			bool playMissionSelection;
-			bool hidden;
-			bool enableSalavageCraft;
-			bool enableRepairTruck;
-			bool enableScoutCopter;
-			bool enableArtilleryPiece;
-			bool enableAirStrike;
-			bool enableSensorStrike;
-			bool enableMineLayer;
+			bool mandatory = false;
+			bool completePrevious = false;
+			bool completed = false;
+			long resourcePoints = 0;
+			long additionalCBills = 0;
+			long dropWeight = 0;
+			bool playLogistics = true; // setSingleMission leaves it
+			bool playSalvage = false;
+			bool playPilotPromotion = false;
+			bool playPurchasing = false;
+			bool playMissionSelection = false;
+			bool hidden = false;
+			bool enableSalavageCraft = false;
+			bool enableRepairTruck = false;
+			bool enableScoutCopter = false;
+			bool enableArtilleryPiece = false;
+			bool enableAirStrike = false;
+			bool enableSensorStrike = false;
+			bool enableMineLayer = false;
 		};	
 
 		typedef EList<MissionInfo*, MissionInfo*> MISSION_LIST;
@@ -154,15 +154,15 @@ class LogisticsMissionInfo
 		class MissionGroup
 		{
 		public:
-			long numberToBeCompleted;
+			long numberToBeCompleted = 0;
 			EString videoFileName;
 			EString operationFileName;
 			EString bigVideoName;
 			EString ablBrainName;
-			long logisticsTuneId;
+			long logisticsTuneId = 0;
 			MISSION_LIST infos;
-			bool	bigVideoShown;
-			bool	videoShown;
+			bool	bigVideoShown = false; // the video is left out if it is set
+			bool	videoShown = false;
 		};
 
 

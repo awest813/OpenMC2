@@ -196,6 +196,15 @@ class MasterComponent {
 			masterID = -1;
 			name[0] = '\0';
 			abbreviation[0] = '\0';
+			disableLevel = 0;	// no file sets it: the first hit disables a component
+			uses = 0;
+			techBase = 0;
+			resourcePoints = 0;
+			tonnage = 0.0f;
+			size = 0;
+			health = 0;
+			CV = 0.0f;
+			art = 0;
 		}
 
 		MasterComponent (void) {

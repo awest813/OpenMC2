@@ -1355,6 +1355,7 @@ void ABLModule::getInfo (ModuleInfo* moduleInfo) {
 	strcpy(moduleInfo->fileName, ModuleRegistry[handle].fileName);
 
 	moduleInfo->numRoutines = 0;
+	moduleInfo->totalCodeSegmentSize = 0;
 	buildRoutineList(ModuleRegistry[handle].moduleIdPtr->defn.info.routine.localSymTable, moduleInfo);
 	for (long i = 0; i < moduleInfo->numRoutines; i++)
 		moduleInfo->totalCodeSegmentSize += moduleInfo->routineInfo[i].codeSegmentSize;

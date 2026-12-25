@@ -648,6 +648,9 @@ void Artillery::init (bool create)
 	rightContrail = NULL;
 			
 	bomber = NULL;
+	bombRunStarted = false; // the bomber stays away if it is set
+	inView = false;
+	iFacePosition.Zero();
 	
 	setFlag(OBJECT_FLAG_RANDOM_OFFSET, 0);
 }

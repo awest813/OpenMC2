@@ -12,7 +12,7 @@ LogisticsMech.cpp			: Implementation of the LogisticsMech component.
 
 LogisticsMech::LogisticsMech( LogisticsVariant* pVar, int Count ) : pVariant( pVar )
 {
-	ID = (Count << 24 | pVar->getID() );
+	ID = ((unsigned long)Count << 24 | pVar->getID() );
 	pilot = 0;
 	forceGroup = 0;
 }

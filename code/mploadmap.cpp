@@ -298,7 +298,7 @@ void MPLoadMap::seedFromCampaign()
 
 					 if ( NO_ERR == tmpFile.seekBlock( "General" ) )
 					 {
-						 long group, missions;
+						 long group = -1, missions = -1;
 
 						tmpFile.readIdLong( "Group ", group );
 						if ( group > groupCount )

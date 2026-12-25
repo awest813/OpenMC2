@@ -4390,7 +4390,7 @@ void execGetRelativePositionToObject (void) {
 	GameObjectPtr object = getObject(objectId);
 	if (object) {
 		Stuff::Vector3D newPos;
-		newPos = ((MoverPtr)object)->relativePosition(angle, distance, flags);
+		newPos = object->relativePosition(angle, distance, flags);
 		relPos[0] = newPos.x;
 		relPos[1] = newPos.y;
 		relPos[2] = newPos.z;

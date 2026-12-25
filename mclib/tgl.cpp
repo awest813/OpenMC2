@@ -199,8 +199,9 @@ void TG_TypeNode::destroy (void)
 TG_ShapePtr TG_TypeNode::CreateFrom (void)
 {
 	TG_ShapePtr newShape = NULL;
-	newShape = (TG_ShapePtr)TG_Shape::tglHeap->Malloc(sizeof(TG_Shape));
-	gosASSERT(newShape != NULL);
+	void* memarea = TG_Shape::tglHeap->Malloc(sizeof(TG_Shape));
+	gosASSERT(memarea != NULL);
+	newShape = ::new(memarea) TG_Shape();
 	
 	//listOfVertices
 	newShape->numVertices = 0;

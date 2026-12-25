@@ -2208,6 +2208,19 @@ void Mover::init (bool create) {
 		numWeaponHitsHandled = 0;
 		prevTeamId = -1;
 		numMovers++;
+		// saved with all locations, vehicles fill in a part of them
+		for (BodyLocation& location : body) {
+			location.CASE = false;
+			location.totalSpaces = 0;
+			for (CriticalSpace& space : location.criticalSpaces) {
+				space.inventoryID = 0;
+				space.hit = false;
+			}
+			location.curInternalStructure = 0.0f;
+			location.hotSpotNumber = 0;
+			location.maxInternalStructure = 0;
+			location.damageState = 0;
+		}
 	}
 	objectClass = MOVER;
 	unitGroup = 2;
@@ -5341,6 +5354,8 @@ void Mover::updatePathLock (bool set)
 
 bool Mover::getPathRangeBlocked (long range, bool* reachedEnd) {
 
+	if (reachedEnd)
+		*reachedEnd = false; // crashAvoidanceSystem looks at it for hovering and jumping units too
 	if (moveLevel > 0)
 		return(false);
 	MovePathPtr path = pilot->getMovePath();

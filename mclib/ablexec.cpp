@@ -263,13 +263,15 @@ void crunchOffset (Address address) {
 
 char* createCodeSegment (long& codeSegmentSize) {
 
+	*codeBufferPtr = (char)TKN_NONE; // the last byte of the segment, nothing has been written there
 	codeSegmentSize = codeBufferPtr - codeBuffer + 1;
-	char* codeSegment = (char*)ABLCodeMallocCallback(codeSegmentSize);
+	char* codeSegment = (char*)ABLCodeMallocCallback(codeSegmentSize + 1);
 	if (!codeSegment)
 		ABL_Fatal(0, " ABL: Unable to AblCodeHeap->malloc code segment ");
 
 	for (long i = 0; i < codeSegmentSize; i++)
 		codeSegment[i] = codeBuffer[i];
+	codeSegment[codeSegmentSize] = (char)TKN_NONE; // execStatement looks at the token after the last one
 
 	codeBufferPtr = codeBuffer;
 	return(codeSegment);

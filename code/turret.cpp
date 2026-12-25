@@ -586,8 +586,7 @@ long Turret::update (void)
 	}
 
 	//if (!turretsEnabled[getTeamId()]) {
-	// sebi: guard against bad teamID, no crash observed, but just in case
-	gosASSERT(getTeamId() < MAX_TEAMS && getTeamId() >= 0);
+	// sebi: guard against bad teamID. Neutral turrets have team -1 (mc2_03)
 	if (getTeamId() >= MAX_TEAMS || getTeamId()<0 || !turretsEnabled[getTeamId()]) {
 	//~sebi:
 		targetWID = 0;

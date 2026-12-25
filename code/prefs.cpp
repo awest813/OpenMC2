@@ -316,7 +316,10 @@ int CPrefs::load( const char* pFileName ) {
 			if ( result != NO_ERR )
 				bitDepth = 32;
 
-			if (bitDepth && (renderer == 3))
+			if (bitDepth < 16) // the original wrote 0 for 16 bits and 1 for 32
+				bitDepth = 32;
+
+			if (renderer == 3)
 				bitDepth = 16;
 
 			result = prefsFile->readIdBoolean( "SaveTranscripts", saveTranscripts );

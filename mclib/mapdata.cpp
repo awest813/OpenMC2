@@ -804,7 +804,7 @@ void MapData::makeLists (VertexPtr vertexList, long &numVerts, TerrainQuadPtr qu
 			long posTileR = topLeftY;
 			long posTileC = topLeftX;
 				
-			currentVertex->posTile = (posTileR << 16) + (posTileC & 0x0000ffff);
+			currentVertex->posTile = ((DWORD)posTileR << 16) + (posTileC & 0x0000ffff);
 			currentVertex->calcThisFrame = 0;
 			currentVertex->px = currentVertex->py = -99999.0f;
 			currentVertex->clipInfo = false;
