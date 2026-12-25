@@ -80,6 +80,8 @@ They have the program without the game data:
 
 The program looks for the game data in the current directory, then next to the AppImage or `mc2.exe`. The environment
 variable `MC2_DATA_DIR` names another folder. `mc2 --version` shows what was found where.
+Fonts of the retail game (`*.d3f`) are used if they are in `assets/graphics` of the game data.
+
 How to make the game data is described under "Building data" in the build manuals below; the tools for it are in the
 `mc2-windows-x64-msvc` and `mc2-linux-*` downloads.
 

@@ -1,6 +1,10 @@
 #ifndef GOS_FONT_H
 #define GOS_FONT_H
 
+#include <stddef.h>
+#include <stdint.h>
+#include <vector>
+
 typedef struct {
     int32_t minx;
     int32_t maxx;
@@ -23,5 +27,17 @@ struct gosGlyphInfo {
 };
 
 bool gos_load_glyphs(const char* glyphFile, gosGlyphInfo& gi);
+
+// The picture of a font, one byte per pixel
+struct gosFontImage {
+    uint32_t width_ = 0;
+    uint32_t height_ = 0;
+    std::vector<uint8_t> pixels_;
+};
+
+// Fonts of the retail game (.d3f, made with FontEdit), both versions described in font3d.hpp.
+// The caller deletes[] gi.glyphs_. False, with gi unchanged, if the data is not such a font or damaged
+bool gos_parse_d3f(const uint8_t* data, size_t size, gosGlyphInfo& gi, gosFontImage& image);
+bool gos_load_d3f(const char* fileName, gosGlyphInfo& gi, gosFontImage& image);
 
 #endif // GOS_FONT_H

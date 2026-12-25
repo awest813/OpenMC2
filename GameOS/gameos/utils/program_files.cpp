@@ -43,6 +43,34 @@ std::string find(const char* name)
     return exists(path) ? path : std::string("./") + name;
 }
 
+std::string find_ignoring_case(const std::string& path)
+{
+#ifndef PLATFORM_WINDOWS
+    if(path.empty() || exists(path))
+        return path;
+    const size_t slash = path.rfind('/');
+    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    std::string dir;
+    if(slash == 0)
+        dir = "/";
+    else if(slash != std::string::npos)
+        dir = find_ignoring_case(path.substr(0, slash)) + "/";
+
+    // the smallest match, so that the order in the directory doesn't matter
+    std::string best;
+    if(DIR* d = opendir(dir.empty() ? "." : dir.c_str())) {
+        while(const dirent* entry = readdir(d)) {
+            if(0 == strcasecmp(entry->d_name, name.c_str()) && (best.empty() || best > entry->d_name))
+                best = entry->d_name;
+        }
+        closedir(d);
+    }
+    if(!best.empty())
+        return dir + best;
+#endif
+    return path;
+}
+
 bool is_data_dir(const std::string& dir)
 {
     static const char* const names[] = { "system.cfg", "minprefs.cfg", "mission.fst" };

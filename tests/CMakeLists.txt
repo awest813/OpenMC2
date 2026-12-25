@@ -3,6 +3,7 @@ set(TEST_SOURCES
     test_audio.cpp
     test_engine_options.cpp
     test_files.cpp
+    test_font.cpp
     test_fixed_step.cpp
     test_heap.cpp
     test_input.cpp

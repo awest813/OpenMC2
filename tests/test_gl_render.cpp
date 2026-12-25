@@ -321,6 +321,49 @@ TEST_CASE("Text: characters above 127, regions without room, render states")
     gos_DeleteFont(font);
 }
 
+TEST_CASE("Text: a .d3f font comes first and is drawn at the right place")
+{
+    // 64x64, 'a' is the 4x8 box at (10, 20), with 2 pixels of space before it and 1 after it;
+    // 'b' a box at (30, 20), 1 pixel to the left. All around them is a grey that must not be seen
+    std::vector<uint32_t> head = { 0x46443344, 64, 8, 64 };
+    std::vector<uint32_t> x(256), y(256), w(256), before(256), after(256);
+    x['a'] = 10; y['a'] = 20; w['a'] = 4; before['a'] = 2; after['a'] = 1;
+    x['b'] = 30; y['b'] = 20; w['b'] = 4; before['b'] = (uint32_t)-1;
+    std::vector<uint8_t> pic(64 * 64, 0x80);
+    for (int row = 20; row < 28; ++row)
+        for (int col = 0; col < 4; ++col)
+            pic[row * 64 + 10 + col] = pic[row * 64 + 30 + col] = 0xff;
+    FILE* f = fopen("./MC2_Test_D3F.d3f", "wb");
+    REQUIRE(f);
+    for (const std::vector<uint32_t>* v : { &head, &x, &y, &w, &before, &after })
+        fwrite(v->data(), 4, v->size(), f);
+    fwrite(pic.data(), 1, pic.size(), f);
+    fclose(f);
+    HGOSFONT3D font = gos_LoadFont("./mc2_test_d3f");
+    remove("./MC2_Test_D3F.d3f");
+    REQUIRE(font);
+    gos_TextSetAttributes(font, 0xffff8040, 1.0f, true, true, false, false);
+
+    DWORD width = 0, height = 0;
+    gos_TextStringLength(&width, &height, "%s", "ab");
+    CHECK(width == 10);
+    CHECK(height == 8);
+
+    const std::vector<uint32_t> pixels = render([&]() {
+        default_states();
+        gos_TextSetRegion(0, 0, W, H);
+        gos_TextSetPosition(0, 0);
+        gos_TextDraw("%s", "aab");
+    });
+    for (int py = 0; py < 10; ++py) {
+        for (int px = 0; px < 20; ++px) {
+            const bool box = py < 8 && ((px >= 2 && px < 6) || (px >= 9 && px < 13) || (px >= 13 && px < 17));
+            CHECK((pixels[(size_t)(H - 1 - py) * W + px] & 0xffffff) == (box ? 0xff8040u : 0u));
+        }
+    }
+    gos_DeleteFont(font);
+}
+
 TEST_CASE("Text: without arguments it is not a format string")
 {
     HGOSFONT3D font = make_font();

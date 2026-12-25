@@ -640,6 +640,8 @@ class gosTexture {
         }
 
         bool createHardwareTexture();
+        // one byte per pixel, which goes into all channels
+        bool createFromGrey(const uint8_t* pixels);
 
         ~gosTexture() {
 
@@ -783,6 +785,15 @@ static gos_TextureFormat convertIfNecessary(Image& img, gos_TextureFormat gos_fo
         makeKindaSolid(img);
 
     return gos_format;
+}
+
+bool gosTexture::createFromGrey(const uint8_t* pixels) {
+    const size_t n = (size_t)tex_.w * tex_.h;
+    std::vector<uint8_t> rgba(n * 4);
+    for(size_t i = 0; i < n; ++i)
+        memset(&rgba[i * 4], pixels[i], 4);
+    tex_ = create2DTexture(tex_.w, tex_.h, TF_RGBA8, rgba.data());
+    return tex_.isValid();
 }
 
 bool gosTexture::createHardwareTexture() {
@@ -2406,19 +2417,28 @@ gosFont* gosFont::load(const char* fontFile) {
     formatted_len = S_snprintf(glyphName, glyphNameSize, "%s/%s%s", dir, fname, glyph_ext);
 	gosASSERT(formatted_len <= glyphNameSize - 1);
 
-    gosTexture* ptex = new gosTexture(gos_Texture_Alpha, textureName, 0, NULL, 0, false);
-    if(!ptex || !ptex->createHardwareTexture()) {
-        STOP(("Failed to create font texture: %s\n", textureName));
-    }
-
-    DWORD tex_id = gos_GetRenderer()->addTexture(ptex);
+    // A font of the original game comes first, the others are made to replace it
+    const std::string d3fName = std::string(dir) + "/" + fname + ".d3f";
 
     gosFont* font = new gosFont();
-    font->tex_id_ = tex_id; // the destructor deletes it
-    if(!gos_load_glyphs(glyphName, font->gi_)) {
-        delete font;
-        STOP(("Failed to load font glyphs: %s\n", glyphName));
-        return NULL;
+    gosFontImage image;
+    if(gos_load_d3f(d3fName.c_str(), font->gi_, image)) {
+        gosTexture* ptex = new gosTexture(gos_Texture_Alpha, 0, image.width_, image.height_, d3fName.c_str());
+        if(!ptex->createFromGrey(image.pixels_.data())) {
+            STOP(("Failed to create font texture: %s\n", d3fName.c_str()));
+        }
+        font->tex_id_ = gos_GetRenderer()->addTexture(ptex); // the destructor deletes it
+    } else {
+        gosTexture* ptex = new gosTexture(gos_Texture_Alpha, textureName, 0, NULL, 0, false);
+        if(!ptex->createHardwareTexture()) {
+            STOP(("Failed to create font texture: %s\n", textureName));
+        }
+        font->tex_id_ = gos_GetRenderer()->addTexture(ptex);
+        if(!gos_load_glyphs(glyphName, font->gi_)) {
+            delete font;
+            STOP(("Failed to load font glyphs: %s\n", glyphName));
+            return NULL;
+        }
     }
 
     font->font_name_ = new char[strlen(fname) + 1];

@@ -11,6 +11,9 @@ namespace program_files {
 // Path of a file that comes with the executable: next to it, or else in the current directory
 std::string find(const char* name);
 
+// The path as it is spelled on the disk where that depends on the case, or unchanged if there is no such file
+std::string find_ignoring_case(const std::string& path);
+
 // true if the directory (ending with a separator, or empty for the current one) has the game's configuration
 bool is_data_dir(const std::string& dir);
 

@@ -64,6 +64,7 @@ The plan below fixes these in that order, so that the project always stays shipp
 | 3D objects drawn by shaders | ✅ The list of lights overflowed from 256 different sets in a frame, and shaders read past their array from 32 on. Shapes without a texture get their own working shader (it took the normal for the colour and ignored the matrices) |
 | Specular colour | ✅ `gos_State_Specular` was ignored: lightning flashes and the light of explosions, weapons, search lights and street lamps on terrain and objects were calculated but not shown. Now added to the textured colour before the fog, as Direct3D does it. Not seen in a mission yet |
 | Text | ✅ Characters above 127 (umlauts) had the wrong width and picture; text in a region without room looped forever; drawing text changed the texture filter; the background of the mission result was not drawn |
+| Fonts | ✅ The retail game's `.d3f` fonts (both versions of the format, any case of the file name) are used if they are in `assets/graphics`, before the `.bmp`/`.glyph` replacements. Those of `mc2srcdata` are wider than the original's, which makes long names wrap and some help texts run out of their field |
 | GPU memory | ✅ `gos_DestroyBuffer` left the OpenGL buffer behind (object types, movies, lights) |
 | `renderLists` | ✅ One function instead of 11 copies, which skipped lists of exactly 10002 vertices. A leftover debugging check hid the objects of texture 1227 on the shader path |
 | Wayland/EGL | ✅ GLEW reports an error there although OpenGL is loaded, the game no longer gives up |
@@ -97,6 +98,7 @@ The plan below fixes these in that order, so that the project always stays shipp
 | Pathfinding queue | ✅ `PriorityQueue` keeps an id → heap index map, so `find` is O(1) instead of a linear scan on every A* decrease-key (randomized consistency test) |
 | **Phase 7** | |
 | Damaged data files | ✅ `PacketFile` rejects impossible seek tables, packet numbers and sizes, LZ decompression stops at the end of its buffer, truncated font files no longer hang the loader. Valid files read exactly as before |
+| Several missions in a row | ✅ Won missions with salvage, pilot review, automatic save and the next mission; three rounds of three missions in one process end with the same memory use |
 | Portability | ✅ `INT_PTR`/`UINT_PTR` are pointer sized |
 | Processors | ✅ No fused multiply-add (`-ffp-contract=off`): GCC used it on ARM, so that the simulation rounded differently than on x64. `MC2_ARCH` builds for one processor. A minimized game is limited to 30 frames per second instead of keeping a core and the GPU busy. Looked at and left: SIMD code for the matrices (GCC already makes it, 0.8 ns per vertex either way) and link time optimization (the old code relies on data behind the end of structures, which it does not allow) |
 
@@ -108,8 +110,8 @@ bug lists of `mc2-rust`, `mc2-opengl-remastered` and `MechCommander2-Restoration
 
 | Gap | Why it is open |
 |---|---|
-| The original's fonts | The retail game has its fonts in `.d3f` files, which only the restoration project reads. This port needs `.bmp`/`.glyph` files, and those of `mc2srcdata` are made of free fonts wider than the original's: long names wrap, and some help texts run out of their field. Needs a retail file to test with |
-| Salvage and results screens, heaps after many missions | Not seen yet, they need won missions |
+| The original's fonts | `.d3f` files are read, but only generated ones could be tested: it needs somebody with a retail copy to look at them, above all at the vertical position of the text |
+| Developer keys | The retail game was built with `FINAL`, this port is not, so the developers' cheats work (Ctrl+Alt+Shift+W wins a mission). Useful for testing; whether to switch them off needs a decision |
 | Weather | When rain stops, the level keeps falling and it never rains again in that mission. The original does the same, so it was left |
 | Interpolated drawing between fixed steps (2.5) | Without it the frame rate is limited to the step rate |
 | Threads (Phase 6) | Not needed: logic takes 0.5 to 3 ms per frame in real missions |

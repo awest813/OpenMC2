@@ -102,10 +102,8 @@ void MPLoadMap::begin()
 	// fill up the dialog....
 	LogisticsDialog::begin();
 
+	bIsSingle = false; // seedDialog looks at it
 	seedDialog( 0 );
-
-
-	bIsSingle = false;
 
 
 }
@@ -115,8 +113,8 @@ void MPLoadMap::beginSingleMission()
 	// fill up the dialog....
 	LogisticsDialog::begin();
 
-	seedDialog( 1 );
 	bIsSingle = true;
+	seedDialog( 1 );
 }
 
 void MPLoadMap::seedDialog( bool bSeedSingle )
