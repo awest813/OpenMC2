@@ -1,5 +1,7 @@
 #include "utils/jobs.h"
 
+#include <SDL2/SDL.h>
+
 #include <stdlib.h>
 #include <algorithm>
 #include <condition_variable>
@@ -109,6 +111,10 @@ class Pool {
                     queue_.pop_front();
                 }
                 job->run();
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+                // what SDL keeps for each thread (its last error). It only does this itself for threads it created
+                SDL_TLSCleanup();
+#endif
             }
         }
 
