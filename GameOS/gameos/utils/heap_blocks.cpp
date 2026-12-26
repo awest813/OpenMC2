@@ -48,13 +48,13 @@ Table& table()
 
 // How many blocks with the same address hash there are. Most blocks are on no heap, which this tells
 // without taking the lock. Zero initialized before any code runs
-const size_t FILTER_SIZE = 1 << 16;
-std::atomic<uint32_t> g_filter[FILTER_SIZE];
+const int FILTER_BITS = 20;
+std::atomic<uint32_t> g_filter[(size_t)1 << FILTER_BITS];
 
 std::atomic<uint32_t>& filter(const void* ptr)
 {
     const uint64_t h = (uint64_t)((uintptr_t)ptr >> 4) * 0x9e3779b97f4a7c15ull;
-    return g_filter[h >> 48];
+    return g_filter[h >> (64 - FILTER_BITS)];
 }
 
 } // namespace

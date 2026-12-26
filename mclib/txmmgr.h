@@ -30,6 +30,7 @@
 
 #include<string.h>
 #include<gameos.hpp>
+#include"framepool.h"
 //----------------------------------------------------------------------
 enum MC_TextureKey
 {
@@ -43,11 +44,13 @@ enum MC_TextureKey
 //Can store up to 1024 8x8 textures in 1 256x256.
 #define MC_MAXTEXTURES				4096
 #define CACHED_OUT_HANDLE			0xFFFFFACE		//If this value is in gosTextureHandle, texture is cached out and must be cached in.
-#define MAX_MC2_GOS_TEXTURES		750
+// The original had room for 750 textures on the video card, and removed what was not drawn for 60 turns. Now they
+// stay until all of them together are larger than this, uploading them again costs more than the memory
+#define MAX_VIDEO_TEXTURE_SIZE		(512u*1024*1024)
+#define MAX_MC2_GOS_TEXTURES		MC_MAXTEXTURES
 #define TEXTURE_CACHE_SIZE			(40*1024*1024)	//Extra space here to facilitate editting
 #define MAX_CACHE_SIZE				(40*1024*1024)	//Actual amount map must run in!
 #define MC_MAXFACES					50000
-#define MAX_LZ_BUFFER_SIZE			((256*256*4) + 1024)
 
 #define MC2_ISTERRAIN				1
 #define MC2_DRAWSOLID				2
@@ -132,7 +135,7 @@ struct MC_TextureNode
 		gos_TextureFormat 	key;						//Used to recreate texture if cached out.
 		DWORD 				hints;						//Used to recreate texture if cached out.
 		DWORD				width;						//Used to recreate texture if cached out.
-		DWORD				lzCompSize;					//Size of Compressed version.
+		DWORD				dataSize;					//Size of textureData in bytes.
 		long				lastUsed;					//Last Game turn texture was used.  Used to cache textures.
 		DWORD 				*textureData;				//Raw texture data.  Texture is stored here in system RAM 
 														//if we overrun the max number of GOS HAndles.
@@ -168,7 +171,7 @@ struct MC_TextureNode
 		vertexData = NULL;
 		vertexData2 = NULL;
 		vertexData3 = NULL;
-		lzCompSize = 0xffffffff;
+		dataSize = 0;
 
 		hardwareVertexData = NULL;
 		hardwareVertexData2 = NULL;
@@ -185,131 +188,6 @@ struct MC_TextureNode
 	
 	DWORD get_gosTextureHandle (void);				//If texture is not in VidRAM, cache a texture out and cache this one in.
 
-};
-
-//---------------------------------------------------------------------------
-class gos_VERTEXManager : public HeapManager
-{
-	//Data Members
-	//-------------
-	protected:
-	
-		long						totalVertices;		//Total number of vertices in pool.
-		long						currentVertex;		//Pointer to next available vertex in pool.
-
-	//Member Functions
-	//-----------------
-	public:
-
-		void init (void)
-		{
-			HeapManager::init();
-
-			totalVertices = 0;
-			currentVertex = 0;
-		}
-
-		gos_VERTEXManager (void) : HeapManager()
-		{
-			init();
-		}
-
-		void destroy (void)
-		{
-			HeapManager::destroy();
-			reset();
-			totalVertices = 0;
-		}
-		
-		~gos_VERTEXManager (void)
-		{
-			destroy();
-		}
-
-		void init (long maxVertices)
-		{
-			totalVertices = maxVertices;
-			DWORD heapSize = totalVertices * sizeof(gos_VERTEX);
-			createHeap(heapSize);
-			commitHeap();
-			reset();
-		}
-		
-		gos_VERTEX *getVertexBlock(long numVertices)
-		{
-			gos_VERTEX *start = reinterpret_cast<gos_VERTEX *>(getHeapPtr());
-			start = &(start[currentVertex]);
-			currentVertex += numVertices;
-			gosASSERT(currentVertex < totalVertices);
-			return start;
-		}
-
-		void reset (void)
-		{
-			currentVertex = 0;
-		}
-};
-
-//---------------------------------------------------------------------------
-template<typename T>
-class gos_RenderShapeManager : public HeapManager
-{
-	//Data Members
-	//-------------
-protected:
-
-	long						count;		//Total number of vertices in pool.
-	long						current;	//Pointer to next available vertex in pool.
-
-public:
-
-	void init(void)
-	{
-		HeapManager::init();
-
-		count = 0;
-		current = 0;
-	}
-
-	gos_RenderShapeManager(void) : HeapManager()
-	{
-		init();
-	}
-
-	void destroy(void)
-	{
-		HeapManager::destroy();
-		reset();
-		count = 0;
-	}
-
-	~gos_RenderShapeManager(void)
-	{
-		destroy();
-	}
-
-	void init(long maxShapes)
-	{
-		count = maxShapes;
-		DWORD heapSize = count * sizeof(T);
-		createHeap(heapSize);
-		commitHeap();
-		reset();
-	}
-
-	T *getBlock(uint32_t num)
-	{
-		T *start = reinterpret_cast<T*>(getHeapPtr());
-		start = &(start[current]);
-		current += num;
-		gosASSERT(current < count);
-		return start;
-	}
-
-	void reset(void)
-	{
-		current = 0;
-	}
 };
 
 struct TG_HWLightsData;
@@ -349,14 +227,9 @@ class MC_TextureManager
 		bool 							textureManagerInstrumented;	//Texture Manager Instrumented.
 		long							totalCacheMisses;			//NUmber of times flush has been called.
 		
-		static gos_VERTEXManager		*gvManager;					//Stores arrays of vertices for draw.
-		static gos_RenderShapeManager<TG_RenderShape>	*rsManager;					//Stores arrays of shapes for draw.
+		static FramePool<gos_VERTEX>		*gvManager;					//Stores arrays of vertices for draw.
+		static FramePool<TG_RenderShape>	*rsManager;					//Stores arrays of shapes for draw.
 
-		static MemoryPtr				lzBuffer1;					//Used to compress/decompress textures from cache.
-		static MemoryPtr				lzBuffer2;					//Used to compress/decompress textures from cache.
-		/* iBufferRefCount is used to help determine if lzBuffer1&2 are valid. The assumption
-		is that if there are no valid MC_TextureManagers then lzBuffer1&2 are not valid. */
-		static int				iBufferRefCount;
 		
 		WORD							*indexArray;				//Master Vertex Index array.
 
@@ -417,7 +290,6 @@ class MC_TextureManager
 		{
 			init();
 
-			MC_TextureManager::iBufferRefCount++;
 		}
 
 		void destroy (void);
@@ -775,7 +647,7 @@ class MC_TextureManager
 						masterTextureNodes[nodeId].vertexData->currentVertex =
 						vertices = 
 						masterTextureNodes[nodeId].vertexData->vertices =
-						gvManager->getVertexBlock(masterTextureNodes[nodeId].vertexData->numVertices);
+						gvManager->getBlock(masterTextureNodes[nodeId].vertexData->numVertices);
 					}
 	
 					if (vertices < (masterTextureNodes[nodeId].vertexData->vertices + masterTextureNodes[nodeId].vertexData->numVertices))
@@ -826,7 +698,7 @@ class MC_TextureManager
 						masterTextureNodes[nodeId].vertexData2->currentVertex =
 						vertices = 
 						masterTextureNodes[nodeId].vertexData2->vertices =
-						gvManager->getVertexBlock(masterTextureNodes[nodeId].vertexData2->numVertices);
+						gvManager->getBlock(masterTextureNodes[nodeId].vertexData2->numVertices);
 					}
 	
 					if (vertices < (masterTextureNodes[nodeId].vertexData2->vertices + masterTextureNodes[nodeId].vertexData2->numVertices))
@@ -875,7 +747,7 @@ class MC_TextureManager
 						masterTextureNodes[nodeId].vertexData3->currentVertex =
 						vertices = 
 						masterTextureNodes[nodeId].vertexData3->vertices =
-						gvManager->getVertexBlock(masterTextureNodes[nodeId].vertexData3->numVertices);
+						gvManager->getBlock(masterTextureNodes[nodeId].vertexData3->numVertices);
 					}
 	
 					if (vertices < (masterTextureNodes[nodeId].vertexData3->vertices + masterTextureNodes[nodeId].vertexData3->numVertices))
@@ -925,7 +797,7 @@ class MC_TextureManager
 						vertexData->currentVertex =
 						vertices = 
 						vertexData->vertices =
-						gvManager->getVertexBlock(vertexData->numVertices);
+						gvManager->getBlock(vertexData->numVertices);
 					}
 	
 					if (vertices <= (vertexData->vertices + vertexData->numVertices))
@@ -944,7 +816,7 @@ class MC_TextureManager
 						vertexData2->currentVertex =
 						vertices = 
 						vertexData2->vertices =
-						gvManager->getVertexBlock(vertexData2->numVertices);
+						gvManager->getBlock(vertexData2->numVertices);
 					}
 	
 					if (vertices <= (vertexData2->vertices + vertexData2->numVertices))
@@ -963,7 +835,7 @@ class MC_TextureManager
 						vertexData3->currentVertex =
 						vertices = 
 						vertexData3->vertices =
-						gvManager->getVertexBlock(vertexData3->numVertices);
+						gvManager->getBlock(vertexData3->numVertices);
 					}
 	
 					if (vertices <= (vertexData3->vertices + vertexData3->numVertices))
@@ -982,7 +854,7 @@ class MC_TextureManager
 						vertexData4->currentVertex =
 						vertices = 
 						vertexData4->vertices =
-						gvManager->getVertexBlock(vertexData4->numVertices);
+						gvManager->getBlock(vertexData4->numVertices);
 					}
 
 					if (vertices <= (vertexData4->vertices + vertexData4->numVertices))
@@ -1001,7 +873,7 @@ class MC_TextureManager
 						vertexData5->currentVertex =
 							vertices =
 							vertexData5->vertices =
-							gvManager->getVertexBlock(vertexData5->numVertices);
+							gvManager->getBlock(vertexData5->numVertices);
 					}
 
 					if (vertices <= (vertexData5->vertices + vertexData5->numVertices))
@@ -1027,33 +899,7 @@ class MC_TextureManager
         // ( if same one was found, then that index is returned and nothing is added)
         uint32_t addLightDataStructure(TG_HWLightsData* lightData);
 
-		void clearArrays (void)
-		{
-			for (long i=0;i<MC_MAXTEXTURES;i++)
-			{
-				masterTextureNodes[i].vertexData = NULL;
-				masterTextureNodes[i].vertexData2 = NULL;
-				masterTextureNodes[i].vertexData3 = NULL;
-
-				masterTextureNodes[i].hardwareVertexData = NULL;
-				masterTextureNodes[i].hardwareVertexData2 = NULL;
-				masterTextureNodes[i].hardwareVertexData3 = NULL;
-			}
-
-			vertexData = vertexData2 = vertexData3 = vertexData4 = vertexData5 = NULL;
-			hardwareVertexData = hardwareVertexData2 = hardwareVertexData3 = hardwareVertexData4 = hardwareVertexData5 = NULL;
-			
-			memset(masterVertexNodes,0,sizeof(MC_VertexArrayNode)*MC_MAXTEXTURES);
-			memset(masterHardwareVertexNodes,0,sizeof(MC_HardwareVertexArrayNode)*MC_MAXTEXTURES);
-			
-			nextAvailableVertexNode = 0;
-			nextAvailableHardwareVertexNode = 0;
-
-			gvManager->reset();
-			rsManager->reset();
-
-            resetLightData();
-		}
+		void clearArrays (void);
 		
 		//Sends down the triangle lists
 		void renderLists (void);

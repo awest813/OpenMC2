@@ -218,24 +218,10 @@ long HeapManager::commitHeap (unsigned long commitSize)
 		// If this was a UserHeap,
 		// the UserHeap class will
 		// do its own unwind.
-		unsigned long currentEbp = 0;
-		unsigned long prevEbp = 0;
-		unsigned long retAddr = 0;
-
-#ifdef PLATFORM_WINDOWS
-#ifndef _WIN64
-		__asm { mov currentEbp,esp }
-#else	
-		return NO_ERR;
-#endif
-#else
-		// reading the return address off the stack by hand is x86-32 specific
+		// (reading it off the stack by hand is x86-32 specific)
+#ifndef PLATFORM_WINDOWS
 		whoMadeMe = (unsigned long)__builtin_return_address(0);
-		return NO_ERR;
 #endif
-		prevEbp = *((unsigned long *)currentEbp);
-		retAddr = *((unsigned long *)(currentEbp+4));
-		whoMadeMe = retAddr;
 
 		return NO_ERR;
 	}
@@ -260,7 +246,7 @@ long HeapManager::decommitHeap (unsigned long decommitSize)
 	unsigned long decommitAddress = decommitSize;
 	committedSize -= decommitAddress;
 
-	result = VirtualFree((void *)committedSize,decommitSize,MEM_DECOMMIT);
+	result = VirtualFree(heap + committedSize,decommitSize,MEM_DECOMMIT);
 	if (result == FALSE)
 		result = GetLastError();
 

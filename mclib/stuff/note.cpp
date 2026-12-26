@@ -75,7 +75,7 @@ void
 {
 	Check_Object(this);
 
-	char contents[32];
+	char contents[160];
 	sprintf(contents, "%f", value);
 	Verify(strlen(contents) < sizeof(contents));
 
@@ -148,7 +148,7 @@ void
 {
 	Check_Object(this);
 
-	static char contents[64];
+	static char contents[320];
 	int temp;
 	temp = sprintf(
 		contents,
@@ -176,9 +176,9 @@ void
 		sscanf(
 			contents,
 			"%f %f %f",
-			&value->yaw,
-			&value->pitch,
-			&value->roll
+			&value->yaw.angle,
+			&value->pitch.angle,
+			&value->roll.angle
 		);
 	if (count != 3)
 	{
@@ -207,7 +207,7 @@ void
 	Check_Object(this);
 
 	static char
-		contents[32];
+		contents[160];
 	sprintf(
 		contents,
 		"%f %f %f",
@@ -235,9 +235,9 @@ void
 		sscanf(
 			contents,
 			"%f %f %f",
-			&ypr.yaw,
-			&ypr.pitch,
-			&ypr.roll
+			&ypr.yaw.angle,
+			&ypr.pitch.angle,
+			&ypr.roll.angle
 		);
 	if (count != 3)
 	{
@@ -267,7 +267,7 @@ void
 	Check_Object(this);
 
 	static char
-		contents[32];
+		contents[160];
 	YawPitchRoll ypr(value);
 	Verify(strlen(contents) < sizeof(contents));
 	sprintf(
@@ -326,7 +326,7 @@ void
 	Check_Object(this);
 
 	static char
-		contents[64];
+		contents[320];
 	sprintf(
 		contents,
 		"%f %f %f %f %f %f",
@@ -384,7 +384,7 @@ void
 	Check_Object(this);
 
 	static char
-		contents[32];
+		contents[160];
 	sprintf(
 		contents,
 		"%f %f %f",
@@ -442,7 +442,7 @@ void
 	Check_Object(this);
 
 	static char
-		contents[48];
+		contents[320];
 	sprintf(
 		contents,
 		"%f %f %f %f",

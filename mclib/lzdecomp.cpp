@@ -263,6 +263,7 @@ eof:
 #else // LINUX_BUILD
 
 #include"gameos.hpp"
+#include<string.h>
 
 //-------------------------------------------------------------------------------
 // LZ DeCompress Routine
@@ -270,67 +271,25 @@ eof:
 // returns length of decompressed image.
 size_t LZDecomp (MemoryPtr dest, MemoryPtr src, size_t srcLen, size_t destSize)
 {
-    const int CHUNK = 16384;
-    int ret;
-    unsigned have;
-    z_stream strm;
-    unsigned char in[CHUNK];
-    unsigned char out[CHUNK];
-
-    /* allocate inflate state */
-    strm.zalloc = Z_NULL;
-    strm.zfree = Z_NULL;
-    strm.opaque = Z_NULL;
-    strm.avail_in = 0;
-    strm.next_in = Z_NULL;
-    ret = inflateInit(&strm);
-    if (ret != Z_OK)
+    // straight from the source into the destination, neither of which is ever larger than what a uInt holds
+    const size_t MAX_SIZE = 0xffffffffu;
+    if (srcLen > MAX_SIZE)
         return 0;
 
-    size_t len_left = srcLen;
-    MemoryPtr dataptr = src;
-    size_t out_size = 0;
-    do {
+    z_stream strm;
+    memset(&strm, 0, sizeof(strm));
+    if (inflateInit(&strm) != Z_OK)
+        return 0;
 
-        strm.avail_in = len_left>CHUNK ? CHUNK : len_left;
-        memcpy(in, dataptr, strm.avail_in);
-        dataptr += strm.avail_in;
-		len_left -= strm.avail_in;
+    strm.next_in = src;
+    strm.avail_in = (uInt)srcLen;
+    strm.next_out = dest;
+    strm.avail_out = (uInt)(destSize < MAX_SIZE ? destSize : MAX_SIZE);
 
-        if (strm.avail_in == 0)
-            break;
-        strm.next_in = in;
-
-        do {
-            strm.avail_out = CHUNK;
-            strm.next_out = out;
-
-            ret = inflate(&strm, Z_NO_FLUSH);
-            gosASSERT(ret != Z_STREAM_ERROR);  /* state not clobbered */
-            switch (ret) {
-                case Z_NEED_DICT:
-                    ret = Z_DATA_ERROR;     /* and fall through */
-                case Z_DATA_ERROR:
-                case Z_MEM_ERROR:
-                        (void)inflateEnd(&strm);
-                    return 0;
-            }
-
-            have = CHUNK - strm.avail_out;
-            if (have > destSize - out_size) {
-                (void)inflateEnd(&strm);
-                return 0;
-            }
-            memcpy(dest, out, have);
-            dest += have;
-            out_size += have;
-
-        } while (strm.avail_out == 0);
-        /* done when inflate() says it's done */
-    } while (ret != Z_STREAM_END);
-
-    /* clean up and return */
-    (void)inflateEnd(&strm);
+    // anything but the end of the stream means that it is damaged, cut off, or larger than the destination
+    const int ret = inflate(&strm, Z_FINISH);
+    const size_t out_size = strm.total_out;
+    inflateEnd(&strm);
     return ret == Z_STREAM_END ? out_size : 0;
 }
 #endif // LINUX_BUILD

@@ -43,6 +43,11 @@
 #include<ctype.h>
 #include<errno.h>
 #include<cstdlib> // std::abs sebi
+#include<cmath>
+#include<ctime>
+#include<mutex>
+#include<string>
+#include<unordered_map>
 
 #include "platform_windows.h"
 
@@ -127,6 +132,79 @@ long fileExistsOnCD (const char* fName)
 }
 
 //---------------------------------------------------------------------------
+#ifndef PLATFORM_WINDOWS
+namespace {
+
+std::string lowerCase (const char* text)
+{
+	std::string result(text);
+	for (size_t i = 0; i < result.length(); i++)
+	{
+		if (result[i] >= 'A' && result[i] <= 'Z')
+			result[i] += 'a' - 'A';
+	}
+	return result;
+}
+
+// The names in a directory. Loading a mission asks for more than a thousand files which are in a
+// fast file, so that they are looked for in vain in the same few directories before
+struct DirectoryNames
+{
+	dev_t device;
+	ino_t inode;
+	time_t seconds;
+	long nanoseconds;
+	std::unordered_map<std::string, std::string> names;	// lower case -> the name on the disk
+};
+
+// The name as it is on the disk, or "" if there is none in any case
+std::string findInDirectory (const std::string& path, const char* name)
+{
+	static std::mutex mutex;
+	static std::unordered_map<std::string, DirectoryNames> directories;
+
+	struct stat st;
+	if (stat(path.c_str(), &st) != 0)
+		return "";
+#ifdef __APPLE__
+	const long nanoseconds = st.st_mtimespec.tv_nsec;
+#else
+	const long nanoseconds = st.st_mtim.tv_nsec;
+#endif
+
+	std::lock_guard<std::mutex> lock(mutex);
+	DirectoryNames& cached = directories[path];
+	if (cached.names.empty() || cached.device != st.st_dev || cached.inode != st.st_ino ||
+		cached.seconds != st.st_mtime || cached.nanoseconds != nanoseconds)
+	{
+		cached.names.clear();
+		DIR* dir = opendir(path.c_str());
+		if (!dir)
+			return "";
+		while (struct dirent* entry = readdir(dir))
+		{
+			// of several take the smallest, so that the result does not depend on directory order
+			std::string& known = cached.names[lowerCase(entry->d_name)];
+			if (known.empty() || strcmp(entry->d_name, known.c_str()) < 0)
+				known = entry->d_name;
+		}
+		closedir(dir);
+
+		cached.device = st.st_dev;
+		cached.inode = st.st_ino;
+		cached.nanoseconds = nanoseconds;
+		// Another change right now may leave the time as it is, so don't rely on it until some time has passed
+		cached.seconds = std::abs((double)time(NULL) - (double)st.st_mtime) > 2.0 ? st.st_mtime : (time_t)-1;
+	}
+
+	const auto it = cached.names.find(lowerCase(name));
+	return it == cached.names.end() ? "" : it->second;
+}
+
+} // namespace
+#endif
+
+//---------------------------------------------------------------------------
 bool resolvePathCase (const char* path, char* out, size_t outSize)
 {
 	const size_t len = strlen(path);
@@ -171,31 +249,17 @@ bool resolvePathCase (const char* path, char* out, size_t outSize)
 				dirSaved = out[pos - 1];
 				out[pos - 1] = '\0';
 			}
-			DIR* dir = opendir(pos == 0 ? "." : (pos == 1 ? "/" : dirPath));
+			const std::string dirName = pos == 0 ? "." : (pos == 1 ? "/" : dirPath);
 			if (pos > 0)
 				out[pos - 1] = dirSaved;
 
-			char best[256] = {0};
-			if (dir)
-			{
-				const size_t nameLen = end - pos;
-				while (struct dirent* entry = readdir(dir))
-				{
-					if (strlen(entry->d_name) == nameLen && strcasecmp(entry->d_name, name) == 0 &&
-						(best[0] == '\0' || strcmp(entry->d_name, best) < 0) && nameLen < sizeof(best))
-					{
-						memcpy(best, entry->d_name, nameLen + 1);
-					}
-				}
-				closedir(dir);
-			}
-
-			if (best[0] == '\0')
+			const std::string best = findInDirectory(dirName, name);
+			if (best.length() != end - pos)
 			{
 				out[end] = saved;
 				return false;
 			}
-			memcpy(name, best, end - pos);
+			memcpy(name, best.data(), end - pos);
 		}
 
 		out[end] = saved;

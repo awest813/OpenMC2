@@ -20,6 +20,7 @@ set(SOURCES ${SOURCES}
     utils/stream_buffer.cpp
     utils/mipmap.cpp
     utils/heap_blocks.cpp
+    utils/jobs.cpp
     utils/program_files.cpp
     utils/gl_render_constants.cpp
     utils/Image.cpp

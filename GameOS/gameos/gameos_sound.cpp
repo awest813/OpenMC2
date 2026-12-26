@@ -6,10 +6,13 @@
 #include <math.h>
 #include <string.h>
 #include <algorithm>
+#include <functional>
 #include <mutex>
+#include <string>
 #include <vector>
 #include "utils/vec.h"
 #include "utils/audio_resampler.h"
+#include "utils/jobs.h"
 
 // How it fits together: SDL_mixer owns the output device and mixes the sounds which are kept in memory
 // (effects, radio, Betty). Everything that is produced while it plays - music and speech files read from
@@ -70,16 +73,25 @@ static int mix_stream(AudioResampler& stream, int16_t* out, int frames, StereoGa
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// A PCM wave file which is read while it plays
+// A PCM wave file which is read while it plays. Or the samples of a compressed one (the game's music), which is
+// decompressed on another thread: a whole piece at once would stop the game for a moment. It is silent until then
 class WaveFileStream {
 
     public:
-        // NULL if the file can't be opened or is not plain 8/16 bit PCM
+        // NULL if the file can't be opened or is not 8/16 bit PCM or Microsoft ADPCM
         static WaveFileStream* open(const char* file_name, int output_rate);
+        // samples from SDL_LoadWAV. Takes ownership of them, unless it returns NULL
+        static WaveFileStream* fromSamples(Uint8* samples, uint32_t size, const SDL_AudioSpec& spec, int output_rate);
         ~WaveFileStream() {
+            jobs::wait(loading_);
             delete converted_;
-            SDL_RWclose(file_);
+            if(file_)
+                SDL_RWclose(file_);
+            SDL_FreeWAV(samples_);
         }
+
+        // false while the file is being decompressed. The rest must not be used until then
+        bool isReady() const { return jobs::done(loading_); }
 
         void rewind();
         // converts enough of the file for this many output frames, unless it ends before that
@@ -87,11 +99,16 @@ class WaveFileStream {
         AudioResampler& converted() { return *converted_; }
 
     private:
-        WaveFileStream(): file_(NULL), converted_(NULL), channels_(0), bits_(0), data_start_(0), data_size_(0), pos_(0), ended_(false) {}
+        WaveFileStream(): file_(NULL), samples_(NULL), converted_(NULL), format_(0), channels_(0), bits_(0), data_start_(0), data_size_(0), pos_(0), ended_(false) {}
         bool parseHeader(int output_rate);
+        bool setSamples(Uint8* samples, uint32_t size, const SDL_AudioSpec& spec, int output_rate);
+        void decompress(const char* file_name, int output_rate);
 
         SDL_RWops* file_;
+        Uint8* samples_;    // what file_ reads if they are in memory
         AudioResampler* converted_;
+        jobs::Handle loading_;
+        int format_;
         int channels_;
         int bits_;
         Sint64 data_start_;
@@ -108,11 +125,63 @@ WaveFileStream* WaveFileStream::open(const char* file_name, int output_rate)
 
     WaveFileStream* s = new WaveFileStream();
     s->file_ = file;
-    if(!s->parseHeader(output_rate)) {
-        delete s;
-        return NULL;
+    if(s->parseHeader(output_rate))
+        return s;
+
+    if(s->format_ == 2 /*Microsoft ADPCM*/ && s->channels_ >= 1 && s->channels_ <= 2) {
+        SDL_RWclose(s->file_);
+        s->file_ = NULL;
+        const std::string name = file_name;
+        s->loading_ = jobs::start([s, name, output_rate]() { s->decompress(name.c_str(), output_rate); });
+        return s;
     }
-    return s;
+    delete s;
+    return NULL;
+}
+
+WaveFileStream* WaveFileStream::fromSamples(Uint8* samples, uint32_t size, const SDL_AudioSpec& spec, int output_rate)
+{
+    WaveFileStream* s = new WaveFileStream();
+    if(s->setSamples(samples, size, spec, output_rate))
+        return s;
+    delete s;
+    return NULL;
+}
+
+bool WaveFileStream::setSamples(Uint8* samples, uint32_t size, const SDL_AudioSpec& spec, int output_rate)
+{
+    if((spec.format != AUDIO_U8 && spec.format != AUDIO_S16LSB) || spec.channels < 1 || spec.channels > 2 ||
+       spec.freq < 1000 || spec.freq > 384000)
+        return false;
+    const int bits = SDL_AUDIO_BITSIZE(spec.format);
+    size -= size % (spec.channels * bits / 8);
+    SDL_RWops* file = size && size <= 0x7fffffff ? SDL_RWFromConstMem(samples, (int)size) : NULL;
+    if(!file)
+        return false;
+
+    file_ = file;
+    samples_ = samples;
+    channels_ = spec.channels;
+    bits_ = bits;
+    data_size_ = size;
+    converted_ = new AudioResampler(spec.freq, output_rate);
+    return true;
+}
+
+// on another thread
+void WaveFileStream::decompress(const char* file_name, int output_rate)
+{
+    SDL_AudioSpec spec;
+    Uint8* samples = NULL;
+    Uint32 size = 0;
+    if(SDL_LoadWAV(file_name, &spec, &samples, &size)) {
+        if(setSamples(samples, size, spec, output_rate))
+            return;
+        SDL_FreeWAV(samples);
+    }
+    ended_ = true; // damaged, there is nothing to play
+    converted_ = new AudioResampler(output_rate, output_rate);
+    converted_->flush();
 }
 
 bool WaveFileStream::parseHeader(int output_rate)
@@ -133,13 +202,13 @@ bool WaveFileStream::parseHeader(int output_rate)
         const uint32_t size = SDL_ReadLE32(file_);
 
         if(type == 0x20746d66 /*fmt */ && size >= 16) {
-            const int tag = SDL_ReadLE16(file_);
+            format_ = SDL_ReadLE16(file_);
             channels_ = SDL_ReadLE16(file_);
             rate = (int)SDL_ReadLE32(file_);
             SDL_ReadLE32(file_); // bytes per second
             frame_size = SDL_ReadLE16(file_);
             bits_ = SDL_ReadLE16(file_);
-            if(tag != 1 /*PCM*/ || (bits_ != 8 && bits_ != 16) || channels_ < 1 || channels_ > 2 ||
+            if(format_ != 1 /*PCM*/ || (bits_ != 8 && bits_ != 16) || channels_ < 1 || channels_ > 2 ||
                rate < 1000 || rate > 384000 || frame_size != (uint32_t)(channels_ * bits_ / 8))
                 return false;
         } else if(type == 0x61746164 /*data*/) {
@@ -160,6 +229,8 @@ bool WaveFileStream::parseHeader(int output_rate)
 
 void WaveFileStream::rewind()
 {
+    if(!file_)
+        return; // damaged
     converted_->clear();
     pos_ = 0;
     ended_ = SDL_RWseek(file_, data_start_, RW_SEEK_SET) < 0;
@@ -196,29 +267,38 @@ void WaveFileStream::prepare(int frames, bool loop)
 class gosAudio {
 
     public:
-        // takes ownership of the samples
-        gosAudio(uint8_t* samples, uint32_t size): samples_(samples), file_(NULL) {
-            mix_chunk_.allocated = 0;
-            mix_chunk_.abuf = samples;
-            mix_chunk_.alen = size;
-            mix_chunk_.volume = CHUNK_VOLUME;
+        // The conversion is done on another thread and returns the samples in the output format, none if it failed
+        explicit gosAudio(std::function<std::vector<uint8_t>()> convert): file_(NULL) {
+            memset(&mix_chunk_, 0, sizeof(mix_chunk_));
+            conversion_ = jobs::start([this, convert]() { samples_ = convert(); });
         }
-        explicit gosAudio(WaveFileStream* file): samples_(NULL), file_(file) {
+        explicit gosAudio(WaveFileStream* file): file_(file) {
             memset(&mix_chunk_, 0, sizeof(mix_chunk_));
         }
         ~gosAudio() {
-            delete[] samples_;
+            jobs::wait(conversion_);
             delete file_;
         }
 
         WaveFileStream* file() { return file_; }
-        Mix_Chunk* chunk() { return &mix_chunk_; }
+        // waits until the sound is converted, which it nearly always is long before it is played. NULL if that failed
+        Mix_Chunk* chunk() {
+            if(conversion_) {
+                jobs::wait(conversion_);
+                conversion_.reset();
+                mix_chunk_.abuf = samples_.data();
+                mix_chunk_.alen = (Uint32)samples_.size();
+                mix_chunk_.volume = CHUNK_VOLUME;
+            }
+            return mix_chunk_.alen ? &mix_chunk_ : NULL;
+        }
 
     private:
         gosAudio(const gosAudio&);
         gosAudio& operator=(const gosAudio&);
 
-        uint8_t* samples_;
+        std::vector<uint8_t> samples_;
+        jobs::Handle conversion_;
         WaveFileStream* file_;
         Mix_Chunk mix_chunk_;
 };
@@ -468,8 +548,10 @@ void SoundEngine::play(int channel, bool loop)
                 stop(i);
         }
         // read the beginning here rather than on the audio thread
-        audio->file()->rewind();
-        audio->file()->prepare(1, loop);
+        if(audio->file()->isReady()) {
+            audio->file()->rewind();
+            audio->file()->prepare(1, loop);
+        }
 
         std::lock_guard<std::mutex> lock(mutex_);
         FileChannel& fc = files_[channel];
@@ -479,7 +561,10 @@ void SoundEngine::play(int channel, bool loop)
         fc.mixed = fc.gain;
     } else {
         applyPanning(channel, channel_info_[channel].fPanning);
-        if(Mix_PlayChannel(channel, audio->chunk(), loop ? -1 : 0) == -1) {
+        Mix_Chunk* chunk = audio->chunk();
+        if(!chunk)
+            return;
+        if(Mix_PlayChannel(channel, chunk, loop ? -1 : 0) == -1) {
             SPEW(("AUDIO", "Mix_PlayChannel: %s\n", Mix_GetError()));
             return;
         }
@@ -538,7 +623,7 @@ void SoundEngine::mixStreams(int16_t* out, int frames)
 
     for(int i = 0; i < NUM_CHANNELS; ++i) {
         FileChannel& fc = files_[i];
-        if(!fc.file || fc.paused)
+        if(!fc.file || fc.paused || !fc.file->isReady())
             continue;
         fc.file->prepare(frames, fc.loop);
         const int mixed = mix_stream(fc.file->converted(), out, frames, fc.mixed, fc.gain);
@@ -579,7 +664,7 @@ void gos_DestroyAudio() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Converts samples to the output format. The source is not changed.
+// Converts samples to the output format, on another thread. The source is copied.
 static gosAudio* convertSamples(const void* data, uint32_t size, SDL_AudioFormat src_fmt, int src_channels, int src_freq)
 {
     const int dst_freq = g_sound_engine->getFrequency();
@@ -594,30 +679,26 @@ static gosAudio* convertSamples(const void* data, uint32_t size, SDL_AudioFormat
         SPEW(("AUDIO", "SDL_BuildAudioCVT: %s\n", SDL_GetError()));
         return NULL;
     }
-    if(!cvt.needed) {
-        uint8_t* samples = new uint8_t[size];
-        memcpy(samples, data, size);
-        return new gosAudio(samples, size);
-    }
+    const std::vector<uint8_t> src((const uint8_t*)data, (const uint8_t*)data + size);
+    if(!cvt.needed)
+        return new gosAudio([src]() { return src; });
 
-    // conversion is in-place
-    std::vector<uint8_t> buf((size_t)size * cvt.len_mult);
-    memcpy(buf.data(), data, size);
-    cvt.buf = buf.data();
-    cvt.len = (int)size;
-    if(0 > SDL_ConvertAudio(&cvt)) {
-        SPEW(("AUDIO", "SDL_ConvertAudio: %s\n", SDL_GetError()));
-        return NULL;
-    }
+    return new gosAudio([src, cvt, src_frame_size, src_freq, dst_freq]() {
+        // conversion is in-place
+        SDL_AudioCVT c = cvt;
+        std::vector<uint8_t> buf(src.size() * c.len_mult);
+        memcpy(buf.data(), src.data(), src.size());
+        c.buf = buf.data();
+        c.len = (int)src.size();
+        if(0 > SDL_ConvertAudio(&c))
+            return std::vector<uint8_t>();
 
-    // whole sample frames only, the rates don't have to be multiples of each other
-    const uint32_t frames = (uint32_t)((uint64_t)(size / src_frame_size) * dst_freq / src_freq);
-    uint32_t dst_size = std::min(frames * OUTPUT_FRAME_SIZE, (uint32_t)cvt.len_cvt);
-    dst_size -= dst_size % OUTPUT_FRAME_SIZE;
-
-    uint8_t* samples = new uint8_t[dst_size];
-    memcpy(samples, buf.data(), dst_size);
-    return new gosAudio(samples, dst_size);
+        // whole sample frames only, the rates don't have to be multiples of each other
+        const uint32_t frames = (uint32_t)((uint64_t)(src.size() / src_frame_size) * dst_freq / src_freq);
+        uint32_t dst_size = std::min(frames * OUTPUT_FRAME_SIZE, (uint32_t)c.len_cvt);
+        dst_size -= dst_size % OUTPUT_FRAME_SIZE;
+        return std::vector<uint8_t>(buf.begin(), buf.begin() + dst_size);
+    });
 }
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -652,8 +733,14 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
         Uint8* samples = NULL;
         Uint32 samples_size = 0;
         if(source && SDL_LoadWAV_RW(source, 1, &spec, &samples, &samples_size)) {
-            audio = convertSamples(samples, samples_size, spec.format, spec.channels, spec.freq);
-            SDL_FreeWAV(samples);
+            WaveFileStream* file = res_type == gosAudio_StreamedFile ?
+                WaveFileStream::fromSamples(samples, samples_size, spec, g_sound_engine->getFrequency()) : NULL;
+            if(file) {
+                audio = new gosAudio(file);
+            } else {
+                audio = convertSamples(samples, samples_size, spec.format, spec.channels, spec.freq);
+                SDL_FreeWAV(samples);
+            }
         }
     }
 

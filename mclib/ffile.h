@@ -24,6 +24,7 @@
 
 #include<sys/types.h>
 #include<sys/stat.h>
+#include<unordered_map>
 //---------------------------------------------------------------------------
 #define MAX_FILENAME_SIZE		250
 
@@ -59,6 +60,7 @@ class FastFile
 	protected:
 		DWORD		numFiles;
 		FILE_HANDLE	*files;
+		std::unordered_multimap<DWORD, DWORD> index;	//Hash of the name to the file.
 
 		char 		*fileName;
 		FILE		*handle;

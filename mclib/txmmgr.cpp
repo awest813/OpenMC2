@@ -53,18 +53,12 @@
 //---------------------------------------------------------------------------
 // static globals
 MC_TextureManager *mcTextureManager = NULL;
-gos_VERTEXManager *MC_TextureManager::gvManager = NULL;
-gos_RenderShapeManager<TG_RenderShape> *MC_TextureManager::rsManager = NULL;
-MemoryPtr			MC_TextureManager::lzBuffer1 = NULL;
-MemoryPtr			MC_TextureManager::lzBuffer2 = NULL;
-int				MC_TextureManager::iBufferRefCount = 0;
+FramePool<gos_VERTEX> *MC_TextureManager::gvManager = NULL;
+FramePool<TG_RenderShape> *MC_TextureManager::rsManager = NULL;
 
 bool MLRVertexLimitReached = false;
 extern bool useFog;
 extern DWORD BaseVertexColor;
-
-DWORD actualTextureSize = 0;
-DWORD compressedTextureSize = 0;
 
 #define MAX_SENDDOWN		10002
 
@@ -74,7 +68,6 @@ void MC_TextureManager::freeVertices(void)
 {
 	if (gvManager)
 	{
-		gvManager->destroy();
 		delete gvManager;
 		gvManager = NULL;
 	}
@@ -84,7 +77,6 @@ void MC_TextureManager::freeShapes(void)
 {
 	if (rsManager)
 	{
-		rsManager->destroy();
 		delete rsManager;
 		rsManager = NULL;
 	}
@@ -96,9 +88,8 @@ void MC_TextureManager::startVertices (long maxVertices)
 {
 	if (gvManager == NULL)
 	{
-		gvManager = new gos_VERTEXManager;
+		gvManager = new FramePool<gos_VERTEX>;
 		gvManager->init(maxVertices);
-		gvManager->reset();
 	}
 }
 
@@ -106,9 +97,8 @@ void MC_TextureManager::startShapes(uint32_t maxShapes)
 {
 	if (rsManager == NULL)
 	{
-		rsManager = new gos_RenderShapeManager<TG_RenderShape>;
+		rsManager = new FramePool<TG_RenderShape>;
 		rsManager->init(maxShapes);
-		rsManager->reset();
 	}
 }
 	 
@@ -265,22 +255,6 @@ void MC_TextureManager::destroy (void)
 //----------------------------------------------------------------------
 MC_TextureManager::~MC_TextureManager (void)
 {
-	MC_TextureManager::iBufferRefCount--;
-	if (0 == MC_TextureManager::iBufferRefCount)
-	{
-		if (lzBuffer1)
-		{
-			gosASSERT(lzBuffer2 != NULL);
-			if (textureCacheHeap)
-			{
-				textureCacheHeap->Free(lzBuffer1);
-				textureCacheHeap->Free(lzBuffer2);
-			}
-			lzBuffer1 = NULL;
-			lzBuffer2 = NULL;
-		}
-	}
-
 	destroy();
 }
 
@@ -516,6 +490,34 @@ bool MC_TextureManager::flushCache (void)
 	
   	//gosASSERT(cacheNotFull);
 	return cacheNotFull;
+}
+
+void MC_TextureManager::clearArrays (void)
+{
+	for (long i=0;i<MC_MAXTEXTURES;i++)
+	{
+		masterTextureNodes[i].vertexData = NULL;
+		masterTextureNodes[i].vertexData2 = NULL;
+		masterTextureNodes[i].vertexData3 = NULL;
+
+		masterTextureNodes[i].hardwareVertexData = NULL;
+		masterTextureNodes[i].hardwareVertexData2 = NULL;
+		masterTextureNodes[i].hardwareVertexData3 = NULL;
+	}
+
+	vertexData = vertexData2 = vertexData3 = vertexData4 = vertexData5 = NULL;
+	hardwareVertexData = hardwareVertexData2 = hardwareVertexData3 = hardwareVertexData4 = hardwareVertexData5 = NULL;
+	
+	memset(masterVertexNodes,0,sizeof(MC_VertexArrayNode)*MC_MAXTEXTURES);
+	memset(masterHardwareVertexNodes,0,sizeof(MC_HardwareVertexArrayNode)*MC_MAXTEXTURES);
+	
+	nextAvailableVertexNode = 0;
+	nextAvailableHardwareVertexNode = 0;
+
+	gvManager->reset();
+	rsManager->reset();
+
+            resetLightData();
 }
 
 void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shape, DWORD flags)
@@ -1351,6 +1353,16 @@ DWORD MC_TextureManager::update (void)
 {
 	DWORD numTexturesFreed = 0;
 	currentUsedTextures = 0;
+
+	size_t videoSize = 0;
+	for (long i=0;i<MC_MAXTEXTURES;i++)
+	{
+		if ((masterTextureNodes[i].gosTextureHandle != CACHED_OUT_HANDLE) &&
+			(masterTextureNodes[i].gosTextureHandle != 0xffffffff))
+		{
+			videoSize += masterTextureNodes[i].dataSize;
+		}
+	}
 	
 	for (long i=0;i<MC_MAXTEXTURES;i++)
 	{
@@ -1360,7 +1372,7 @@ DWORD MC_TextureManager::update (void)
 			if (!masterTextureNodes[i].uniqueInstance &&
 				!(masterTextureNodes[i].neverFLUSH & 1))		//Only uncachable if BIT 1 is set, otherwise, cache 'em out!
 			{
-				if (masterTextureNodes[i].lastUsed <= (turn-60))
+				if ((videoSize > MAX_VIDEO_TEXTURE_SIZE) && (masterTextureNodes[i].lastUsed <= (turn-60)))
 				{
 					//----------------------------------------------------------------
 					// Cache this badboy out.  Textures don't change.  Just Destroy!
@@ -1368,6 +1380,7 @@ DWORD MC_TextureManager::update (void)
 						gos_DestroyTexture(masterTextureNodes[i].gosTextureHandle);
 
 					masterTextureNodes[i].gosTextureHandle = CACHED_OUT_HANDLE;
+					videoSize -= masterTextureNodes[i].dataSize;
 					numTexturesFreed++;
 				}
 			}
@@ -1417,31 +1430,19 @@ DWORD MC_TextureManager::textureFromMemory (DWORD *data, gos_TextureFormat key, 
 	masterTextureNodes[i].width = width;
 	long txmSize = width * width * bitDepth;
 	
-	if (!lzBuffer1)
-	{
-		lzBuffer1 = (MemoryPtr)textureCacheHeap->Malloc(MAX_LZ_BUFFER_SIZE);
-		gosASSERT(lzBuffer1 != NULL);
-		
-		lzBuffer2 = (MemoryPtr)textureCacheHeap->Malloc(MAX_LZ_BUFFER_SIZE);
-		gosASSERT(lzBuffer2 != NULL);
-	}
-	
-	actualTextureSize += txmSize;
-	DWORD txmCompressSize = LZCompress(lzBuffer2,(MemoryPtr)data,txmSize);
-	compressedTextureSize += txmCompressSize;
-	
- 	//-------------------------------------------------------
-	// Create a block of cache memory to hold this texture.
+	//-------------------------------------------------------
+	// Hold the pixels. The original compressed them, which takes far longer than anything else
+	// here and saved memory that is no longer short.
 	if (!masterTextureNodes[i].textureData )
-		masterTextureNodes[i].textureData = (DWORD *)textureCacheHeap->Malloc(txmCompressSize);
+		masterTextureNodes[i].textureData = (DWORD *)textureCacheHeap->Malloc(txmSize);
 	
 	//No More RAM.  Do not display this texture anymore.
 	if (masterTextureNodes[i].textureData == NULL)
 		masterTextureNodes[i].gosTextureHandle = 0;
 	else
 	{
-		memcpy(masterTextureNodes[i].textureData,lzBuffer2,txmCompressSize);
-		masterTextureNodes[i].lzCompSize = txmCompressSize;
+		memcpy(masterTextureNodes[i].textureData,data,txmSize);
+		masterTextureNodes[i].dataSize = txmSize;
 	}
 	
 	//------------------	
@@ -1555,42 +1556,16 @@ DWORD MC_TextureManager::loadTexture (const char *textureFullPathName, gos_Textu
 	
 	long txmSize = textureFile.fileSize();
 	
-	if (!lzBuffer1)
-	{
-		lzBuffer1 = (MemoryPtr)textureCacheHeap->Malloc(MAX_LZ_BUFFER_SIZE);
-		gosASSERT(lzBuffer1 != NULL);
-		
-		lzBuffer2 = (MemoryPtr)textureCacheHeap->Malloc(MAX_LZ_BUFFER_SIZE);
-		gosASSERT(lzBuffer2 != NULL);
-	}
-
-	//Try reading the RAW data out of the fastFile.
-	// If it succeeds, we just saved a complete compress, decompress and two memcpys!!
-	//
-	long result = textureFile.readRAW(masterTextureNodes[i].textureData,textureCacheHeap);
-	if (!result)
-	{
-		gosASSERT(txmSize <= MAX_LZ_BUFFER_SIZE);
-		textureFile.read(lzBuffer1,txmSize);
-
-		textureFile.close();
-
-		actualTextureSize += txmSize;
-		DWORD txmCompressSize = LZCompress(lzBuffer2,lzBuffer1,txmSize);
-		compressedTextureSize += txmCompressSize;
-
-		masterTextureNodes[i].textureData = (DWORD *)textureCacheHeap->Malloc(txmCompressSize);
-		if (masterTextureNodes[i].textureData == NULL)
-			masterTextureNodes[i].gosTextureHandle = 0;
-		else
-			memcpy(masterTextureNodes[i].textureData,lzBuffer2,txmCompressSize);
-
-		masterTextureNodes[i].lzCompSize = txmCompressSize;
-	}
+	// A file in a fast file is decompressed when it is opened, so this only copies it. Files of any size will do
+	masterTextureNodes[i].textureData = (DWORD *)textureCacheHeap->Malloc(txmSize);
+	if (masterTextureNodes[i].textureData == NULL)
+		masterTextureNodes[i].gosTextureHandle = 0;
 	else
 	{
-		masterTextureNodes[i].lzCompSize = result;
+		textureFile.read((MemoryPtr)masterTextureNodes[i].textureData,txmSize);
+		masterTextureNodes[i].dataSize = txmSize;
 	}
+	textureFile.close();
 
 	masterTextureNodes[i].width = 0xf0000000 + txmSize;
 
@@ -1620,18 +1595,7 @@ long MC_TextureManager::saveTexture (DWORD textureIndex, const char *textureFull
 			return (~NO_ERR);		//These faces have no texture!!
 		}
 
-		{
-			//------------------------------------------
-			// Badboys are now LZ Compressed in texture cache.
-			long origSize = LZDecomp(MC_TextureManager::lzBuffer2,(MemoryPtr)masterTextureNodes[textureIndex].textureData,masterTextureNodes[textureIndex].lzCompSize);
-			if (origSize != (masterTextureNodes[textureIndex].width & 0x0fffffff))
-				STOP(("Decompressed to different size from original!  Txm:%s  Width:%d  DecompSize:%d",masterTextureNodes[textureIndex].nodeName,(masterTextureNodes[textureIndex].width & 0x0fffffff),origSize));
-
-			if (origSize >= MAX_LZ_BUFFER_SIZE)
-				STOP(("Texture TOO large: %s",masterTextureNodes[textureIndex].nodeName));
-
-			textureFile.write(MC_TextureManager::lzBuffer2, origSize);
-		}
+		textureFile.write((MemoryPtr)masterTextureNodes[textureIndex].textureData, masterTextureNodes[textureIndex].dataSize);
 		textureFile.close();
 	}
 
@@ -1693,18 +1657,8 @@ DWORD MC_TextureNode::get_gosTextureHandle (void)	//If texture is not in VidRAM,
 
 		if (width > 0xf0000000)
 		{
-			//------------------------------------------
 			// Cache this badboy IN.
-			// Badboys are now LZ Compressed in texture cache.
-			// Uncompress, then memcpy.
-			long origSize = LZDecomp(MC_TextureManager::lzBuffer2,(MemoryPtr)textureData,lzCompSize);
-			if (origSize != (width & 0x0fffffff))
-				STOP(("Decompressed to different size from original!  Txm:%s  Width:%d  DecompSize:%d",nodeName,(width & 0x0fffffff),origSize));
-
-			if (origSize >= MAX_LZ_BUFFER_SIZE)
-				STOP(("Texture TOO large: %s",nodeName));
-			
-			gosTextureHandle = gos_NewTextureFromMemory(key,nodeName,MC_TextureManager::lzBuffer2,(width & 0x0fffffff),hints);
+			gosTextureHandle = gos_NewTextureFromMemory(key,nodeName,(MemoryPtr)textureData,dataSize,hints);
 			mcTextureManager->currentUsedTextures++;
 			lastUsed = turn;
 			
@@ -1725,8 +1679,7 @@ DWORD MC_TextureNode::get_gosTextureHandle (void)	//If texture is not in VidRAM,
 			DWORD txmSize = pTextureData.Height * pTextureData.Height * sizeof(DWORD);
 			gosASSERT(textureData);
 			
-			LZDecomp(MC_TextureManager::lzBuffer2,(MemoryPtr)textureData,lzCompSize);
-			memcpy(pTextureData.pTexture,MC_TextureManager::lzBuffer2,txmSize);
+			memcpy(pTextureData.pTexture,textureData,std::min(txmSize,dataSize));
 			 
 			//------------------------
 			// Unlock the texture

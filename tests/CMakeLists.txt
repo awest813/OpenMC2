@@ -1,12 +1,15 @@
 set(TEST_SOURCES
     test_main.cpp
     test_audio.cpp
+    test_csvfile.cpp
     test_engine_options.cpp
     test_files.cpp
     test_font.cpp
     test_fixed_step.cpp
+    test_framepool.cpp
     test_heap.cpp
     test_input.cpp
+    test_jobs.cpp
     test_lz.cpp
     test_mipmap.cpp
     test_platform.cpp

@@ -71,6 +71,8 @@ The plan below fixes these in that order, so that the project always stays shipp
 | 3.5 Draw batching | ✅ Consecutive `gos_Draw*` calls with equal render states are sent together, in the original order. `mc2_render_tests` compares the pixels with unbatched drawing. `MC2_NO_BATCHING=1` turns it off |
 | 3.1 OpenGL version | ✅ OpenGL 3.3 is enough (was 4.2): the newest of 4.2, 4.1 and 3.3 that the driver offers is used, and the shaders are GLSL 4.20 or 3.30. CI draws all test pictures with both. Without a usable OpenGL the game says so in a message box instead of crashing. `MC2_GL_VERSION=3.3` forces an older one |
 | 3.3 Stream buffers · 3.4 state caching | ✅ What the game draws goes through one persistently mapped ring with fences (OpenGL 4.4 or `ARB_buffer_storage`, else buffers are replaced as before) and one vertex array object. Render states, textures, samplers, programs and uniforms are sent only when they change; samplers are objects of their own. `glGetError` after every uniform, which makes drivers wait for their thread, is debug only. About 30% less CPU time per batch with Mesa's software driver (9.6 → 6.5 µs, `mc2_render_tests -ns -tc="Benchmark*"`); not measured on a real GPU yet |
+| Textures on the GPU | ✅ The original had room for 750 textures and removed what was not drawn for 60 frames, to upload it again when the camera came back. Now they stay until all of them take more than 512 MB, and up to 4096 can be used |
+| Frames with very much in them | ✅ The memory for a frame's vertices (100000) and 3D shapes (10000) had a fixed size, and only debug builds noticed when more was drawn. It grows now (`mclib/framepool.h`) |
 | Two GPUs | 🟡 Windows notebooks use the fast one (`NvOptimusEnablement`, `AmdPowerXpressRequestHighPerformance`), on Linux `PrefersNonDefaultGPU` in the desktop file asks for it. Not tried on such a computer |
 | Where the time goes | ✅ `MC2_STATS=1` writes the time of logic, drawing, GPU and swap, and the number of draw calls and batches, every 5 seconds |
 | Phase 4 48 kHz output | ✅ `AudioRate`, 48000 by default, 22050 gives the original's |
@@ -96,15 +98,18 @@ The plan below fixes these in that order, so that the project always stays shipp
 | **Phase 6** | |
 | `findByPartId` | ⏳ Still linear. It returns the *first existing* object with an id, and ids/existence change during a mission, so an index has to prove it returns the same object; profile with game data first |
 | Pathfinding queue | ✅ `PriorityQueue` keeps an id → heap index map, so `find` is O(1) instead of a linear scan on every A* decrease-key (randomized consistency test) |
+| Worker threads | ✅ `utils/jobs.h`: sounds are converted and music is decompressed on other threads, which stopped the game for a quarter of a second at the start of a mission and whenever another piece of music began. One thread less than the processor has, 8 at most, `MC2_THREADS` sets the number (0 for none). The simulation does not use them, so its results don't depend on them. Checked with ThreadSanitizer |
 | **Phase 7** | |
 | Damaged data files | ✅ `PacketFile` rejects impossible seek tables, packet numbers and sizes, LZ decompression stops at the end of its buffer, truncated font files no longer hang the loader. Valid files read exactly as before |
 | Several missions in a row | ✅ Won missions with salvage, pilot review, automatic save and the next mission; three rounds of three missions in one process end with the same memory use |
-| Portability | ✅ `INT_PTR`/`UINT_PTR` are pointer sized |
+| Portability | ✅ `INT_PTR`/`UINT_PTR` are pointer sized. No conversions between pointers and 32 bit integers are left that Visual C++ warns about |
+| Textures in memory | ✅ They were kept compressed to save memory, and compressing them took a third of a mission's loading time. They are kept as they are now, about 110 MB more for the whole game (550 MB with a software driver, the same after 3 and 12 missions). Textures larger than 256x256 no longer write past the end of a buffer |
+| Loading times | ✅ Loading a mission takes a third of the time (1270 → 430 ms in mc2_17) with the same result: tables (`.csv`) remember where their rows are, all cells of the game's 44 tables are read as before; files in the archives are found by their hash and unpacked without a copy; the search for files whose case differs keeps the directory listings |
 | Processors | ✅ No fused multiply-add (`-ffp-contract=off`): GCC used it on ARM, so that the simulation rounded differently than on x64. `MC2_ARCH` builds for one processor. A minimized game is limited to 30 frames per second instead of keeping a core and the GPU busy. Looked at and left: SIMD code for the matrices (GCC already makes it, 0.8 ns per vertex either way) and link time optimization (the old code relies on data behind the end of structures, which it does not allow) |
 
 ### Remaining gaps
 
-_Reviewed 2026-12-25._ The game data can be had without the movies: clone `alariq/mc2srcdata` without its LFS files and build it
+_Reviewed 2026-12-26._ The game data can be had without the movies: clone `alariq/mc2srcdata` without its LFS files and build it
 with the tools of this repository (`make -k all BUILD_PLATFORM=linux DST_VIDEOS=` in `build_scripts`). Never commit any of it. The
 bug lists of `mc2-rust`, `mc2-opengl-remastered` and `MechCommander2-Restoration-Project` helped to find several of the faults above.
 
@@ -114,7 +119,7 @@ bug lists of `mc2-rust`, `mc2-opengl-remastered` and `MechCommander2-Restoration
 | Developer keys | The retail game was built with `FINAL`, this port is not, so the developers' cheats work (Ctrl+Alt+Shift+W wins a mission). Useful for testing; whether to switch them off needs a decision |
 | Weather | When rain stops, the level keeps falling and it never rains again in that mission. The original does the same, so it was left |
 | Interpolated drawing between fixed steps (2.5) | Without it the frame rate is limited to the step rate |
-| Threads (Phase 6) | Not needed: logic takes 0.5 to 3 ms per frame in real missions |
+| Threads for simulation and drawing (Phase 6) | Not needed: both take 0.5 to 3 ms per frame in real missions, and a simulation spread over threads could give other results than the original |
 | Lighting in shaders (3.9) | The experimental path (Ctrl+Shift+G) now has the CPU's night colours, clamping and highlights, and leaves shapes with several textures or near point, spot or terrain lights to the CPU. Per-object fog still differs |
 | `findByPartId` index, sensors, collision (Phase 6) | See above |
 | Networking | Not implemented, needs a decision (Phase 7) |

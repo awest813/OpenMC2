@@ -239,6 +239,7 @@ long FastFile::open (const char* fName)
 
 		files[i].inuse = FALSE;
 		files[i].pos = 0;
+		index.emplace(files[i].pfe->hash,i);
 	}
 
 	return (0);
@@ -273,6 +274,7 @@ void FastFile::close (void)
 
 	files = NULL;
 	numFiles = 0;
+	index.clear();
 }
 long FastFile::create(const char* fName, bool compressed)
 {
@@ -352,17 +354,21 @@ long FastFile::openFast (DWORD hash, const char *fName)
 {
 	//------------------------------------------------------------------
 	//-- In order to use this, the file name must be part of the index.
-	for (DWORD i=0;i<numFiles;i++)
+	DWORD found = numFiles;
+	const auto range = index.equal_range(hash);
+	for (auto it = range.first; it != range.second; ++it)
 	{
-		if ((hash == files[i].pfe->hash) && (S_stricmp(files[i].pfe->name,fName) == 0))
-		{
-			files[i].inuse = TRUE;
-			files[i].pos = 0;
-			return i;
-		}
+		// the first one if there are several, like when they were all compared in turn
+		if ((it->second < found) && (S_stricmp(files[it->second].pfe->name,fName) == 0))
+			found = it->second;
 	}
 
-	return -1;
+	if (found == numFiles)
+		return -1;
+
+	files[found].inuse = TRUE;
+	files[found].pos = 0;
+	return found;
 }
 
 //---------------------------------------------------------------------------

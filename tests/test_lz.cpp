@@ -63,3 +63,18 @@ TEST_CASE("LZ: decompression stops at the end of the destination")
     CHECK(LZDecomp(dest.data(), compressed.data(), compressed_size, src.size() - 1) == 0);
     CHECK(dest.back() == 0xee);
 }
+
+TEST_CASE("LZ: cut off or damaged data is not taken for the whole")
+{
+    std::vector<uint8_t> src(5000);
+    for (size_t i = 0; i < src.size(); ++i)
+        src[i] = (uint8_t)(i * i / 7);
+    std::vector<uint8_t> compressed(20000), dest(src.size());
+    const size_t size = LZCompress(compressed.data(), src.data(), src.size());
+    REQUIRE(size > 100);
+    CHECK(LZDecomp(dest.data(), compressed.data(), size, dest.size()) == src.size());
+    CHECK(LZDecomp(dest.data(), compressed.data(), size / 2, dest.size()) == 0);
+    CHECK(LZDecomp(dest.data(), compressed.data(), 0, dest.size()) == 0);
+    compressed[size / 2] ^= 0x55;
+    CHECK(LZDecomp(dest.data(), compressed.data(), size, dest.size()) == 0);
+}

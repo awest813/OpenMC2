@@ -7,6 +7,7 @@
 
 #include "test_utils.h"
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -111,6 +112,30 @@ TEST_CASE("resolvePathCase: picks the same match whatever the directory order")
     char out[256];
     CHECK(resolvePathCase("DUPCASE/b.TXT", out, sizeof(out)));
     CHECK(std::string(out) == "dupcase/B.txt"); // 'B' < 'b'
+}
+
+TEST_CASE("resolvePathCase: sees files which are created, renamed and deleted")
+{
+    fs::create_directories("Changing");
+    char out[256];
+    for (int i = 0; i < 20; ++i) {
+        const std::string name = "Changing/File" + std::to_string(i), lower = "changing/file" + std::to_string(i);
+        CHECK_FALSE(resolvePathCase(lower.c_str(), out, sizeof(out)));
+        write_text(name.c_str(), "x");
+        CHECK(resolvePathCase(lower.c_str(), out, sizeof(out)));
+        CHECK(std::string(out) == name);
+        fs::rename(name, "Changing/Other");
+        CHECK_FALSE(resolvePathCase(lower.c_str(), out, sizeof(out)));
+        CHECK(resolvePathCase("changing/OTHER", out, sizeof(out)));
+        fs::remove("Changing/Other");
+        CHECK_FALSE(resolvePathCase("changing/OTHER", out, sizeof(out)));
+    }
+    // an old directory, which is not read again until it changes
+    fs::last_write_time("Changing", fs::file_time_type::clock::now() - std::chrono::hours(1));
+    CHECK_FALSE(resolvePathCase("changing/late", out, sizeof(out)));
+    CHECK_FALSE(resolvePathCase("changing/late", out, sizeof(out)));
+    write_text("Changing/Late", "x");
+    CHECK(resolvePathCase("changing/late", out, sizeof(out)));
 }
 
 TEST_CASE("File: opens files whose case differs from the name asked for")

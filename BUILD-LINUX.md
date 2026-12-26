@@ -79,6 +79,7 @@ These environment variables help to find out what is going on:
 | `MC2_GL_VERSION=3.3` | Uses nothing newer than that version of OpenGL |
 | `MC2_GL_DEBUG=1` | Reports OpenGL errors, slow |
 | `MC2_NO_BATCHING=1` | Sends every draw call on its own |
+| `MC2_THREADS=0` | Uses no other threads for sounds and music, or as many as the number says |
 
 ## Resource library
 ```

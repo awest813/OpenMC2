@@ -214,6 +214,88 @@ void SDLCALL record_mix(void* udata, Uint8* stream, int len)
 
 } // namespace
 
+namespace {
+
+// Microsoft ADPCM like the game's music: every block is a flat 8000 or -8000, so together a square wave.
+// With 4 bits for each sample a block of 256 bytes holds 500, two of them in its header
+void write_adpcm_wav(const char* path, int blocks)
+{
+    std::ofstream f(path, std::ios::binary);
+    auto u32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
+    auto u16 = [&](int v) { const uint16_t s = (uint16_t)v; f.write((const char*)&s, 2); };
+    const uint32_t data_size = blocks * 256;
+    f.write("RIFF", 4); u32(4 + 58 + 8 + data_size); f.write("WAVE", 4);
+    f.write("fmt ", 4); u32(50); u16(2); u16(1); u32(22050); u32(22050 * 256 / 500); u16(256); u16(4);
+    u16(32); u16(500); u16(7);
+    for (int c : { 256, 0, 512, -256, 0, 0, 192, 64, 240, 0, 460, -208, 392, -232 })
+        u16(c);
+    f.write("data", 4); u32(data_size);
+    for (int b = 0; b < blocks; ++b) {
+        const int level = b % 2 ? -8000 : 8000;
+        f.put(0); // the next sample is like the one before
+        u16(16); u16(level); u16(level);
+        for (int i = 0; i < 249; ++i)
+            f.put(0);
+    }
+}
+
+} // namespace
+
+TEST_CASE("Audio: compressed files are played completely, and again")
+{
+    for (int rate : { 22050, 48000 }) {
+        CAPTURE(rate);
+        Environment.audioRate = rate;
+        AudioFixture audio;
+        REQUIRE(audio.ok);
+        write_adpcm_wav("music.wav", 10);
+        HGOSAUDIO res = NULL;
+        gosAudio_CreateResource(&res, gosAudio_StreamedFile, "music.wav");
+        REQUIRE(res != NULL);
+        gosAudio_AssignResourceToChannel(0, res);
+        gosAudio_SetChannelSlider(0, gosAudio_Volume, 1.0f);
+        for (int time = 0; time < 2; ++time) {
+            Recording r;
+            Mix_SetPostMix(record_mix, &r);
+            gosAudio_SetChannelPlayMode(0, gosAudio_PlayOnce);
+            CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_PlayOnce);
+            SDL_Delay(500);
+            Mix_SetPostMix(NULL, NULL);
+            CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Stop);
+            const int expected = 5000 * rate / 22050;
+            CHECK(std::abs(r.last - r.first + 1 - expected) < rate / 500);
+            CHECK(r.crossings >= 9);
+        }
+        gosAudio_DestroyResource(&res);
+
+        // destroyed while it is loaded, or played and then destroyed
+        for (int i = 0; i < 20; ++i) {
+            gosAudio_CreateResource(&res, gosAudio_StreamedFile, "music.wav");
+            REQUIRE(res != NULL);
+            gosAudio_AssignResourceToChannel(0, res);
+            if (i % 2)
+                gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+            gosAudio_DestroyResource(&res);
+        }
+    }
+
+    // cut off in the header: silent, but it ends
+    {
+        AudioFixture audio;
+        std::ofstream("broken.wav", std::ios::binary).write("RIFF\x40\0\0\0WAVEfmt \x32\0\0\0\x02\0\x01\0\x22\x56\0\0\0\0\0\0\0\x01\x04\0", 36);
+        HGOSAUDIO res = NULL;
+        gosAudio_CreateResource(&res, gosAudio_StreamedFile, "broken.wav");
+        if (res) {
+            gosAudio_AssignResourceToChannel(0, res);
+            gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+            SDL_Delay(200);
+            CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Stop);
+            gosAudio_DestroyResource(&res);
+        }
+    }
+    Environment.audioRate = 0;
+}
+
 TEST_CASE("Audio: sounds keep their length and pitch at every output rate")
 {
     // the beep: 0.1 s at 440 Hz, recorded at 22050 Hz

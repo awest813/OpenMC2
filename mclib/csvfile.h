@@ -15,6 +15,8 @@
 //---------------------------------------------------------------------------
 // Include files
 
+#include<vector>
+
 #ifndef DSTD_H
 #include"dstd.h"
 #endif
@@ -47,6 +49,7 @@ class CSVFile : public File
 		DWORD totalCols;			//NUmber of COLS CSV file has.
 		
 		char dataBuffer[2048];
+		std::vector<unsigned long> rowStart;	//Where the rows begin, as far as they have been read.
 
 	// Member Functions
 	//------------------

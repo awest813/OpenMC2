@@ -192,6 +192,7 @@ void CSVFile::atClose (void)
 	}
 
 	totalRows = totalCols = 0;
+	rowStart.clear();
 }
 
 //---------------------------------------------------------------------------
@@ -686,18 +687,25 @@ void CSVFile::close (void)
 //---------------------------------------------------------------------------
 long CSVFile::seekRowCol (DWORD row, DWORD col)
 {
-	if ((row > totalRows) || (col > totalCols))
+	if ((row < 1) || (row > totalRows) || (col > totalCols))
 		return -1;
 		
-	DWORD rowCount = 0;
-	
-	seek(0);		//Start at the top.
+	//--------------------------------------------------------------------
+	// Only look for the row once. Units read hundreds of cells, and going
+	// through the file from the top for each took most of the time.
+	if (rowStart.empty())
+		rowStart.push_back(0);
+
+	DWORD rowCount = row <= rowStart.size() ? row - 1 : (DWORD)rowStart.size() - 1;
+	seek(rowStart[rowCount]);
 	char tmp[2048];
 	
 	do
 	{
 		rowCount++;
 		readLine((MemoryPtr)tmp,2047);
+		if ((rowCount == rowStart.size()) && (rowCount < totalRows))
+			rowStart.push_back(getLogicalPosition());
 	} while (rowCount != row);  
 	
 	char *currentChk = tmp;
