@@ -204,10 +204,7 @@ long FastFile::open (const char* fName)
     logicalPosition += FASTFILE_VERSION_BYTESIZE;
 
 	if (result != FASTFILE_VERSION_BYTESIZE)
-	{
-		long lastError = errno;
-		return lastError;
-	}
+		return FASTFILE_DAMAGED;
 
 	if (version != FASTFILE_VERSION && version != FASTFILE_VERSION_LZ)
 		return FASTFILE_VERSION;
@@ -223,23 +220,46 @@ long FastFile::open (const char* fName)
 
 	if (result != 4)
 	{
-		long lastError = errno;
-		return lastError;
+		numFiles = 0;		// it may have got a part of it
+		return FASTFILE_DAMAGED;
+	}
+
+	//---------------------------------------------------------------------------
+	// Cut off, for example by a download which was not finished? The size may be
+	// wrong here if it was found on the CD, so ask the open file.
+	fseek(handle,0,SEEK_END);
+	const unsigned long long realLength = ftell(handle);
+	fseek(handle,FASTFILE_ENTRY_TABLE_START,SEEK_SET);
+	if ((unsigned long long)numFiles * sizeof(FILEENTRY) > realLength - FASTFILE_ENTRY_TABLE_START)
+	{
+		numFiles = 0;
+		close();
+		return FASTFILE_DAMAGED;
 	}
 
 	files = (FILE_HANDLE*)malloc(sizeof(FILE_HANDLE) * numFiles);
 
+	bool damaged = false;
 	for (DWORD i=0;i<numFiles;i++)
 	{
 		files[i].pfe = (FILEENTRY *)malloc(sizeof(FILEENTRY));
 		memset(files[i].pfe,0,sizeof(FILEENTRY));
 
-		unsigned long result = 0;
-		result = fread(files[i].pfe,1,sizeof(FILEENTRY),handle);
+		if (fread(files[i].pfe,1,sizeof(FILEENTRY),handle) != sizeof(FILEENTRY))
+			damaged = true;
+		files[i].pfe->name[MAX_FILENAME_SIZE-1] = '\0';
+		if ((unsigned long long)files[i].pfe->offset + files[i].pfe->size > realLength)
+			damaged = true;
 
 		files[i].inuse = FALSE;
 		files[i].pos = 0;
 		index.emplace(files[i].pfe->hash,i);
+	}
+
+	if (damaged)
+	{
+		close();
+		return FASTFILE_DAMAGED;
 	}
 
 	return (0);

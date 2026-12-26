@@ -2,6 +2,7 @@ set(TEST_SOURCES
     test_main.cpp
     test_audio.cpp
     test_csvfile.cpp
+    test_damaged_files.cpp
     test_engine_options.cpp
     test_files.cpp
     test_font.cpp

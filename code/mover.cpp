@@ -4515,7 +4515,10 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 		// Anything beyond our max range is bad...
 		long fireRange = (long)pilot->getCurTacOrder()->attackParams.range;
 		if (/*!playerMove && */(fireRange != FIRERANGE_SHORT) && (fireRange != FIRERANGE_MEDIUM) && (fireRange != FIRERANGE_LONG)) {
-			long firstIndex = rangedCellsIndices[maxCellRange + 1][0];
+			// a range which covers the whole table has no cells beyond it
+			long firstIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
+			if (maxCellRange + 1 < MAX_ATTACK_CELLRANGE)
+				firstIndex = rangedCellsIndices[maxCellRange + 1][0];
 			long lastIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
 			for (long i = firstIndex; i < lastIndex; i++) {
 				long r = goalCell[0] - mapCellUL[0] + rangedCells[i][0];
@@ -4535,7 +4538,10 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				moveCellRange = 1;
 			if (moveCellRange > (MAX_ATTACK_CELLRANGE - 1))
 				moveCellRange = (MAX_ATTACK_CELLRANGE - 1);
-			long firstIndex = rangedCellsIndices[moveCellRange + 1][0];
+			// a range which covers the whole table has no cells beyond it
+			long firstIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
+			if (moveCellRange + 1 < MAX_ATTACK_CELLRANGE)
+				firstIndex = rangedCellsIndices[moveCellRange + 1][0];
 			long lastIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
 			for (long i = firstIndex; i < lastIndex; i++) {
 				long r = centerCell[0] - mapCellUL[0] + rangedCells[i][0];

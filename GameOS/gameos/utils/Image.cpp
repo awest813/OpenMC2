@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <cstring>
 #include <stdlib.h>
+#include <algorithm>
 #include <cassert>
+#include <vector>
 
 //#include "math/vec.h"
 //#include "system/types.h"
@@ -18,7 +20,7 @@
 
 
 void Image::clear(){
-	delete pixels;
+	delete[] pixels;
 	pixels = NULL;
 	width = height = 0;
 	format = FORMAT_NONE;
@@ -108,6 +110,8 @@ static FORMAT getFormatFromBpp(const unsigned int bpp) {
 Image::Image(void)
 {
 	pixels = 0;
+	width = height = 0;
+	format = FORMAT_NONE;
 }
 
 Image::~Image(void)
@@ -120,7 +124,7 @@ unsigned char *Image::create(const FORMAT fmt, const int w, const int h){
 	width  = w;
 	height = h;
 
-	int size = w*h;
+	const size_t size = (size_t)w * h * getBytesPerPixel(fmt);
 	delete[] pixels;
 	pixels = new unsigned char[size];
 
@@ -143,6 +147,34 @@ bool Image::loadFromFile(const char *fileName){
 	return false;
 } 
 
+// Packets of either one pixel to repeat or some to copy, 128 at most. One may go on in the next row
+static bool decompressTGA(const unsigned char* src, size_t len, size_t pixelSize, size_t numPixels, std::vector<unsigned char>& out)
+{
+	if (len / (pixelSize + 1) * 128 < numPixels)
+		return false; // too little for this size in any case
+
+	const size_t size = numPixels * pixelSize;
+	out.reserve(size);
+	while (out.size() < size) {
+		if (len < pixelSize + 1)
+			return false;
+		const bool repeat = (*src & 0x80) != 0;
+		size_t count = (*src & 0x7f) + 1;
+		count = std::min(count, (size - out.size()) / pixelSize);
+		src++;
+		len--;
+
+		const size_t used = repeat ? pixelSize : count * pixelSize;
+		if (len < used)
+			return false;
+		for (size_t i = 0; i < (repeat ? count : 1); i++)
+			out.insert(out.end(), src, src + used);
+		src += used;
+		len -= used;
+	}
+	return true;
+}
+
 bool Image::loadTGA(const char *fileName){
 	clear();
 
@@ -154,86 +186,56 @@ bool Image::loadTGA(const char *fileName){
 
 bool Image::loadTGA(FILE* file)
 {
-	TGAHeader header;
-
-	if (fread(&header, sizeof(header), 1, file) != 1) {
-		fclose(file);
-		return false;
+	std::vector<unsigned char> data;
+	if (fseek(file, 0, SEEK_END) == 0 && ftell(file) > 0) {
+		data.resize(ftell(file));
+		rewind(file);
+		data.resize(fread(data.data(), 1, data.size(), file));
 	}
-	// Skip past the description if there's any
-	if (header.descLen) fseek(file, header.descLen, SEEK_CUR);
-
-	int pixelSize = header.bpp / 8;
-
-	bool rv = false;
-	unsigned char *readPixels = 0;
-
-	if (header.imageType == (unsigned char)TGADataType::kUncompressedRGB) {
-
-		int size = header.width * header.height * pixelSize;
-		readPixels = new unsigned char[size];
-		fread(readPixels, size, 1, file);
-
-		rv = loadTGA(&header, readPixels);
-	}
-	else if(header.imageType == (unsigned char)TGADataType::kRLERGB) {
-
-		size_t fpos = ftell(file);
-		fseek(file, 0, SEEK_END);
-		size_t fsize = ftell(file) - fpos;
-		fseek(file, fpos, SEEK_SET);
-
-		readPixels = new unsigned char[fsize];
-		fread(readPixels, fsize, 1, file);
-
-		rv = loadCompressedTGA(&header, readPixels, fsize);
-	}
-
 	fclose(file);
-	delete[] readPixels;
-
-    return rv;
+	return loadTGA(data.data(), data.size());
 }
 
 bool Image::loadTGA(const unsigned char* mem, size_t len)
 {
-    assert(mem);
-    assert(len > sizeof(TGAHeader));
+	clear();
 
 	TGAHeader header;
+	if (!mem || len < sizeof(header))
+		return false;
 
 	memcpy(&header, mem, sizeof(header));
-    mem += sizeof(header);
-    len -= sizeof(header);
 
-	// Skip past the description if there's any
-	if (header.descLen) {
-        mem += header.descLen;
-        len -= header.descLen;
-    }
+	// The description and the palette, which is of no use for true colour, come before the pixels
+	const size_t start = sizeof(header) + header.descLen +
+		(header.cmapType ? (size_t)header.cmapEntries * ((header.cmapBits + 7) / 8) : 0);
+	if (len < start)
+		return false;
+	mem += start;
+	len -= start;
 
-	unsigned int pixelSize = header.bpp / 8;
-	int size = header.width * header.height * pixelSize;
+	if (header.bpp != 8 && header.bpp != 16 && header.bpp != 24 && header.bpp != 32)
+		return false;
+	if (header.width == 0 || header.height == 0)
+		return false;
 
-	unsigned char *readPixels = 0;
-	bool rv = false;
-
+	const size_t pixelSize = header.bpp / 8;
+	const size_t numPixels = (size_t)header.width * header.height;
 
 	if (header.imageType == (unsigned char)TGADataType::kUncompressedRGB) {
-		assert(len >= header.width * header.height * pixelSize);
-		readPixels = new unsigned char[size];
-		memcpy(readPixels, mem, size);
-		rv = loadTGA(&header, readPixels);
-		delete[] readPixels;
+		if (len / pixelSize < numPixels)
+			return false;
+		return loadTGA(&header, mem);
 	}
-	else if(header.imageType == (unsigned char)TGADataType::kRLERGB) {
-		rv = loadCompressedTGA(&header, mem, len);
+	else if (header.imageType == (unsigned char)TGADataType::kRLERGB) {
+		std::vector<unsigned char> raw;
+		return decompressTGA(mem, len, pixelSize, numPixels, raw) && loadTGA(&header, raw.data());
 	}
 
-    return rv;
+	return false;
 }
 
-bool Image::loadTGA(const TGAHeader* header, unsigned char* readPixels)
+bool Image::loadTGA(const TGAHeader* header, const unsigned char* readPixels)
 {
 	width  = header->width;
 	height = header->height;
@@ -242,7 +244,8 @@ bool Image::loadTGA(const TGAHeader* header, unsigned char* readPixels)
 
 	int pixelSize = header->bpp / 8;
 
-	unsigned char *dest, *src = readPixels + width * (height - 1) * pixelSize;
+	unsigned char *dest;
+	const unsigned char *src = readPixels + (size_t)width * (height - 1) * pixelSize;
 
 	int x, y;
 	switch (header->bpp) {
@@ -258,7 +261,7 @@ bool Image::loadTGA(const TGAHeader* header, unsigned char* readPixels)
 			dest = pixels = new unsigned char[width * height * 4];
 			for (y = 0; y < height; y++){
 				for (x = 0; x < width; x++){
-					unsigned short tempPixel = *((unsigned short *) src);
+					const unsigned short tempPixel = (unsigned short)(src[0] | src[1] << 8);
 
 					dest[0] = ((tempPixel >> 10) & 0x1F) << 3;
 					dest[1] = ((tempPixel >>  5) & 0x1F) << 3;
@@ -303,87 +306,6 @@ bool Image::loadTGA(const TGAHeader* header, unsigned char* readPixels)
 }
 
 
-static void mergeBytes(unsigned char *dest, unsigned char *src, int pixelSize)
-{
-	if (pixelSize == 4) {
-		*dest++ = src[2];
-		*dest++ = src[1];
-		*dest++ = src[0];
-		*dest++ = src[3];
-	}
-	else if (pixelSize == 3) {
-		*dest++ = src[2];
-		*dest++ = src[1];
-		*dest++ = src[0];
-	}
-	else if (pixelSize == 2) {
-		unsigned short tempPixel = *((unsigned short *)src);
-		dest[0] = ((tempPixel >> 10) & 0x1F) << 3;
-		dest[1] = ((tempPixel >> 5) & 0x1F) << 3;
-		dest[2] = ((tempPixel) & 0x1F) << 3;
-		dest[3] = ((tempPixel >> 15) ? 0xFF : 0);
-	}
-	else {
-		assert(0 && "Unsupported pixelSize");
-	}
-}
-
-bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem, size_t len) {
-
-	width  = header->width;
-	height = header->height;
-
-	format = getFormatFromBpp(header->bpp);
-
-	const int pixelSize = header->bpp / 8;
-	unsigned char p[5];
-	int num_read_pixels = 0;
-	int offset = 0;
-	const size_t num_pixels = width * height;
-
-	unsigned char* pixels = new unsigned char[width * height * pixelSize];
-
-	while (num_read_pixels < num_pixels) {
-
-		if (len < pixelSize + 1)
-			return false;
-
-		memcpy(p, mem + offset, pixelSize + 1);
-
-		len -= pixelSize + 1;
-		offset += pixelSize + 1;
-
-		mergeBytes(&(pixels[num_read_pixels]), &(p[1]), pixelSize);
-		num_read_pixels++;
-
-		unsigned int  j = p[0] & 0x7f;
-		bool is_rle = p[0] & 0x80;
-		if (is_rle) {
-			for (unsigned int i = 0; i < j; i++) {
-				mergeBytes(&(pixels[num_read_pixels]), &(p[1]), pixelSize);
-				num_read_pixels++;
-			}
-		}
-		else {
-			for (unsigned int i = 0; i < j; i++) {
-
-				if (len < pixelSize)
-					return false;
-				memcpy(p, mem + offset, pixelSize);
-				len -= pixelSize;
-				offset += pixelSize;
-
-				mergeBytes(&(pixels[num_read_pixels]), p, pixelSize);
-				num_read_pixels++;
-			}
-		}
-	}
-
-	if (header->attrib & 0x20) flip();
-
-	return true;
-}
-
 bool Image::loadBMP(const char *fileName){
 	clear();
 
@@ -405,6 +327,17 @@ bool Image::loadBMP(FILE* file)
     // seek to start of image data
     fseek(file, header.bfOffBits, SEEK_SET);
 
+	// Not from the top down (negative height), and only what the file can hold, which has a palette or 3 bytes per pixel
+	const long dataStart = ftell(file);
+	fseek(file, 0, SEEK_END);
+	const long fileLength = ftell(file);
+	fseek(file, dataStart, SEEK_SET);
+	if (header.biWidth == 0 || header.biHeight == 0 || header.biWidth > 32768 || header.biHeight > 32768 ||
+		dataStart < 0 || (long long)header.biWidth * header.biHeight > (long long)fileLength - dataStart) {
+		fclose(file);
+		return false;
+	}
+
 	width    = header.biWidth;
 	height   = header.biHeight;
 
@@ -418,15 +351,20 @@ bool Image::loadBMP(FILE* file)
 			format = FORMAT_RGB8;
 			pixels = new unsigned char[width * height * 3];
 
+			// it comes before the pixels
 			unsigned char palette[1024];
-			fread(palette, sizeof(palette), 1, file);
+			memset(palette, 0, sizeof(palette));
+			fseek(file, 14 + header.biSize, SEEK_SET);
+			fread(palette, 1, std::min(sizeof(palette), (size_t)header.biClrUsed ? (size_t)header.biClrUsed * 4 : sizeof(palette)), file);
+			fseek(file, dataStart, SEEK_SET);
 
 			// 8-bit paletted bitmap
 			unsigned char *tmp;
-			tmp = new unsigned char[width];
+			tmp = new unsigned char[width]();
 			for (int i = height - 1; i >= 0; i--){
 				unsigned char *dest = pixels + i * width * 3;
 				fread(tmp, width, 1, file);
+				fseek(file, (4 - width % 4) % 4, SEEK_CUR); // rows are filled up to 4 bytes
 				int len = width;
 				do {
 					unsigned char *src = palette + ((*tmp++) << 2);
@@ -448,10 +386,11 @@ bool Image::loadBMP(FILE* file)
 				nChannels = 4;
 				format = FORMAT_RGBA8;
 			}
-			pixels = new unsigned char[width * height * nChannels];
+			pixels = new unsigned char[width * height * nChannels]();
 			for (int i = height - 1; i >= 0; i--){
 				unsigned char *dest = pixels + i * width * nChannels;
 				fread(dest, width * nChannels, 1, file);
+				fseek(file, (4 - width * nChannels % 4) % 4, SEEK_CUR);
 				swapChannels(dest, width, nChannels, 0, 2);
 			}
 			break;

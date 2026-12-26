@@ -307,6 +307,8 @@ UserFile* UserFile::getNewFile (void) {
 			fileHandle = i;
 			break;
 		}
+	if (fileHandle == -1)
+		return(NULL);
 	return(files[i]);
 }
 

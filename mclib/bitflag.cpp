@@ -291,10 +291,20 @@ void ByteFlag::initTGA (char *tgaFileName)
 	// Parse out TGAHeader.
 	TGAFileHeader *header = (TGAFileHeader *)tgaBuffer;
 
-	long height = header->height;
-	long width = header->width;
+	long height = tgaFile.fileSize() >= sizeof(TGAFileHeader) ? header->height : 0;
+	long width = height ? header->width : 0;
+
+	size_t imageSize = 0;
+	MemoryPtr image = findImage(tgaBuffer,tgaFile.fileSize(),width,height,imageSize);
+	if (!image || (width <= 0) || (height <= 0))
+		STOP(("%s is damaged",tgaFileName));
 
 	init(width,height,0);
+	if (!image)
+	{
+		free(tgaBuffer);
+		return;
+	}
 
 	gosASSERT(header->image_type != UNC_TRUE);
 	gosASSERT(header->image_type != RLE_TRUE);
@@ -306,12 +316,8 @@ void ByteFlag::initTGA (char *tgaFileName)
 		{
 			//------------------------------------------------
 			// This is just a bitmap.  Copy it into ourRAM.
-			MemoryPtr image = tgaBuffer + sizeof(TGAFileHeader);
-			if (header->color_map)
-				image += header->cm_length * (header->cm_entry_size>>3);
-
 			MemoryPtr ourRAM = memDump();
-			memcpy(ourRAM,image,tgaFile.fileSize() - sizeof(TGAFileHeader) - (header->cm_length * (header->cm_entry_size>>3)));
+			memcpy(ourRAM,image,(size_t)width * height);
 
 			//------------------------------------------------------------------------
 			// Must check image_descriptor to see if we need to un upside down image.

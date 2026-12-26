@@ -1301,7 +1301,7 @@ long GroundVehicle::calcCV (bool calcMax) {
 	//-------------------
 	// Movement Factor...
     int i = 0;
-	for (; i < 5; i++)
+	for (; i < 4; i++)		// the last one is for all which are faster
 		if (maxMoveSpeed <= TargetMoveModifierTable[i][0])
 			break;
 	defensiveBR += (TargetMoveModifierTable[i][1] * 10);

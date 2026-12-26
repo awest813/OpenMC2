@@ -108,8 +108,7 @@ public:
 	unsigned char *getPixels() { return pixels; }
 
 private:
-    bool loadTGA(const TGAHeader* header, unsigned char* readPixels);
-    bool loadCompressedTGA(const TGAHeader* header, const unsigned char* readPixels, size_t len);
+    bool loadTGA(const TGAHeader* header, const unsigned char* readPixels);
 
 	unsigned char *pixels;
 	long width, height;

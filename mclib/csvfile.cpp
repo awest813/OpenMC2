@@ -234,11 +234,11 @@ long CSVFile::textToLong (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{
@@ -287,11 +287,11 @@ short CSVFile::textToShort (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{
@@ -339,11 +339,11 @@ char CSVFile::textToChar (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{
@@ -390,11 +390,11 @@ unsigned long CSVFile::textToULong (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{
@@ -442,11 +442,11 @@ unsigned short CSVFile::textToUShort (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{
@@ -494,11 +494,11 @@ unsigned char CSVFile::textToUChar (char *num)
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += (currentDigit - 'A' + 10)<<((4*power) & 31);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += (currentDigit - '0')<<((4*power) & 31);
 			}
 			else
 			{

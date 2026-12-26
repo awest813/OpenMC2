@@ -208,24 +208,15 @@ long FitIniFile::afterOpen (void)
 			if (currentBlockNum == totalBlocks)
 				return(TOO_MANY_BLOCKS);
 
-			long count = 1;
-			while (line[count] != ']' && line[count] != '\n')
-			{
-				fileBlocks[currentBlockNum].blockId[count-1] = line[count];
-				count++;
-			}
-			if (count >= 49)
-				STOP(("BlockId To large in Fit File %s",fileName));
+			const long nameLength = strcspn(line + 1,"]\n");
+			const long maxLength = sizeof(fileBlocks[currentBlockNum].blockId) - 1;
+			if (line[1 + nameLength] != ']')
+				SPEW(("FIT","No ] behind the name of block %s in %s\n",line,getFilename()));
+			if (nameLength > maxLength)
+				SPEW(("FIT","The name of block %s in %s is too long\n",line,getFilename()));
 
-			if (line[count] == '\n')
-			{
-				char error[256];
-				sprintf( error, "couldn't resolve block %s in file %s", line, getFilename() );
-				Assert( 0, 0, error );
-				return SYNTAX_ERROR;
-			}
-			
-			fileBlocks[currentBlockNum].blockId[count-1] = '\0';
+			// the memory is cleared, so it ends there
+			memcpy(fileBlocks[currentBlockNum].blockId,line + 1,nameLength < maxLength ? nameLength : maxLength);
 			
 			//----------------------------------------------------------------------
 			// Since we just read all of last line, we now point to start of data
@@ -877,7 +868,7 @@ long FitIniFile::readIdFloat (const char *varName, float &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -930,7 +921,7 @@ long FitIniFile::readIdDouble (const char *varName, double &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -991,7 +982,7 @@ long FitIniFile::readIdLong (const char *varName, long &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1044,7 +1035,7 @@ long FitIniFile::readIdBoolean (const char *varName, bool &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1097,7 +1088,7 @@ long FitIniFile::readIdShort (const char *varName, short &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1150,7 +1141,7 @@ long FitIniFile::readIdChar (const char *varName, char &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1212,7 +1203,7 @@ long FitIniFile::readIdULong (const char *varName, uint64_t &value)
 		{
 			char* tc = &line[strlen(searchString)];
 			
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 				
 			if (*tc != '=')
@@ -1266,7 +1257,7 @@ long FitIniFile::readIdUShort (const char *varName, unsigned short &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1319,7 +1310,7 @@ long FitIniFile::readIdUChar (const char *varName, unsigned char &value)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1390,7 +1381,7 @@ long FitIniFile::copyString (char *dest, char *src, unsigned long bufLen)
 //---------------------------------------------------------------------------
 long FitIniFile::readIdString (const char *varName, char *result, unsigned long bufferSize)
 {
-	char line[2048];
+	char line[4096];		// a line and the 2048 characters which are appended to it below
 	char searchString[255];
 	
 	//--------------------------------
@@ -1412,7 +1403,7 @@ long FitIniFile::readIdString (const char *varName, char *result, unsigned long 
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1438,7 +1429,7 @@ long FitIniFile::readIdString (const char *varName, char *result, unsigned long 
 		if ( pFirstEqual && !strstr( pFirstEqual+1, "\"" ) ) 
 		{
 			long curLen = strlen( equalSign );
-			char tmpLine[2047];
+			char tmpLine[2048];
 			do
 			{
 				readLine((MemoryPtr)tmpLine,2047);
@@ -1495,7 +1486,7 @@ long FitIniFile::getIdStringLength (const char *varName)
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
-			while (isspace(*tc))
+			while (isspace((unsigned char)*tc))
 				tc++;
 			if (*tc != '=')
 				testy = 1;
@@ -1568,7 +1559,7 @@ long FitIniFile::readIdFloatArray (const char *varName, float *result, unsigned 
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -1664,7 +1655,7 @@ long FitIniFile::readIdIntArray (const char *varName, int *result, unsigned int 
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -1759,7 +1750,7 @@ long FitIniFile::readIdLongArray (const char *varName, long *result, unsigned lo
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -1854,7 +1845,7 @@ long FitIniFile::readIdULongArray (const char *varName, unsigned long *result, u
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -1949,7 +1940,7 @@ long FitIniFile::readIdShortArray (const char *varName, short *result, unsigned 
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2044,7 +2035,7 @@ long FitIniFile::readIdUShortArray (const char *varName, unsigned short *result,
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2139,7 +2130,7 @@ long FitIniFile::readIdCharArray (const char *varName, char *result, unsigned lo
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2234,7 +2225,7 @@ long FitIniFile::readIdUCharArray (const char *varName, unsigned char *result, u
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2329,7 +2320,7 @@ unsigned long FitIniFile::getIdFloatArrayElements (const char *varName)
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2384,7 +2375,7 @@ unsigned long FitIniFile::getIdLongArrayElements (const char *varName)
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2439,7 +2430,7 @@ unsigned long FitIniFile::getIdULongArrayElements (const char *varName)
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2494,7 +2485,7 @@ unsigned long FitIniFile::getIdShortArrayElements (const char *varName)
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2549,7 +2540,7 @@ unsigned long FitIniFile::getIdUShortArrayElements (const char *varName)
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2604,7 +2595,7 @@ unsigned long FitIniFile::getIdCharArrayElements (const char *varName)
 	fSearch += 2;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2659,7 +2650,7 @@ unsigned long FitIniFile::getIdUCharArrayElements (const char *varName)
 	fSearch += 3;												//Move pointer to first number in brackets.
 	long numDigits = bSearch - fSearch;
 
-	if (numDigits > 9)
+	if ((numDigits < 0) || (numDigits > 9))
 		return(TOO_MANY_ELEMENTS);
 
 	strncpy(elementString,fSearch,numDigits);
@@ -2766,7 +2757,7 @@ long FitIniFile::writeIdUChar (const char *varName, unsigned char value)
 //---------------------------------------------------------------------------
 long FitIniFile::writeIdString (const char *varName, const char *result)
 {
-	char thisLine[4096];
+	char thisLine[4096 + 255];
 	char tmpString[4000];
 	memset(tmpString,0,4000);
 	strncpy(tmpString,result,3999);
@@ -2774,7 +2765,7 @@ long FitIniFile::writeIdString (const char *varName, const char *result)
 	if (strlen(result) >= 4000)
 		PAUSE(("String passed to WriteIdString is longer then 4000 characters"));
 
-	sprintf(thisLine,"st %s = \"%s\"\r\n",varName,result);
+	sprintf(thisLine,"st %s = \"%s\"\r\n",varName,tmpString);
 	
 	long bytesWritten = write((MemoryPtr)thisLine,strlen(thisLine));
 	return(bytesWritten);

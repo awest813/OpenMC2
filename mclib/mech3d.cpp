@@ -4955,8 +4955,13 @@ void Mech3DAppearance::copyTo (MechAppearanceData *data)
 	if (mechType->numWeaponNodes > 10)
 		STOP(("Mech Has too many weapon nodes to save %d",mechType->numWeaponNodes));
 
-	memcpy(data->nodeUsed,nodeUsed,10);		 
-	memcpy(data->nodeRecycle,nodeRecycle,10);
+	// it was 10 bytes instead of 10 nodes, and nodeUsed has another type than in the file
+	for (long i=0;i<10;i++)
+	{
+		const bool exists = i < mechType->numWeaponNodes;
+		data->nodeUsed[i] = exists ? nodeUsed[i] : 0;
+		data->nodeRecycle[i] = exists ? nodeRecycle[i] : 0.0f;
+	}
 
 	data->isSmoking = isSmoking;
 	data->isWaking = isWaking;
@@ -5002,8 +5007,13 @@ void Mech3DAppearance::copyFrom (MechAppearanceData *data)
 	currentFrame = data->currentFrame;
 	currentLOD = data->currentLOD;
 
-	memcpy(nodeUsed,data->nodeUsed,10);		 
-	memcpy(nodeRecycle,data->nodeRecycle,10);
+	for (long i=0;(i<10) && (i<mechType->numWeaponNodes);i++)
+	{
+		nodeUsed[i] = data->nodeUsed[i];
+		// older saves have only the first two nodes, the others may be anything
+		const float recycle = data->nodeRecycle[i];
+		nodeRecycle[i] = ((recycle >= 0.0f) && (recycle <= BASE_NODE_RECYCLE_TIME)) ? recycle : 0.0f;
+	}
 
 	isSmoking = -1;
 	if (data->isSmoking >= 0)

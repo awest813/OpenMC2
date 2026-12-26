@@ -996,7 +996,8 @@ class Mover : public GameObject {
 		}
 
 		virtual void setName (char* s) {
-			strncpy(name, s, MAXLEN_MOVER_NAME);
+			strncpy(name, s, MAXLEN_MOVER_NAME - 1);
+			name[MAXLEN_MOVER_NAME - 1] = '\0';
 		}
 
 		virtual void setControl (ControlType ctrlType) {

@@ -706,7 +706,7 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 			inRAM = TRUE;
 			unsigned long result = 0;
 
-			fileImage = (MemoryPtr)malloc(fileSize);
+			fileImage = (MemoryPtr)calloc(fileSize ? fileSize : 1,1);
 			if (!fileImage)
 				inRAM = FALSE;
 
@@ -1015,15 +1015,27 @@ long File::seek (long pos, long from)
 }
 
 //---------------------------------------------------------------------------
+// From a file in memory: what there is of it, like from one on the disk
+long File::readImage (unsigned long pos, MemoryPtr buffer, long bytes)
+{
+	const unsigned long size = getLength();
+	if ((bytes <= 0) || (pos >= size))
+		return 0;
+
+	if ((unsigned long)bytes > size - pos)
+		bytes = size - pos;
+	memcpy(buffer,fileImage + pos,bytes);
+	return bytes;
+}
+
+//---------------------------------------------------------------------------
 long File::read (unsigned long pos, MemoryPtr buffer, long length)
 {
 	long result = 0;
 
 	if (inRAM && fileImage)
 	{
-		char *readAddress = ((char *)fileImage)+pos;
-		memcpy((char *)buffer,readAddress,length);
-		return(length);
+		return readImage(pos,buffer,length);
 	}
 	else if (fastFile)
 	{
@@ -1060,8 +1072,7 @@ unsigned char File::readByte (void)
 
 	if (inRAM && fileImage)
 	{
-		char *readAddress = (char*)fileImage+logicalPosition;
-		memcpy((char *)&value,readAddress,sizeof(value));
+		readImage(logicalPosition,(MemoryPtr)&value,sizeof(value));
 		logicalPosition += sizeof(value);
 	}
 	else if (fastFile)
@@ -1096,8 +1107,7 @@ short File::readWord (void)
 
 	if (inRAM && fileImage)
 	{
-		char *readAddress = (char*)fileImage+logicalPosition;
-		memcpy((char *)(&value),readAddress,sizeof(value));
+		readImage(logicalPosition,(MemoryPtr)&value,sizeof(value));
 		logicalPosition += sizeof(value);
 	}
 	else if (fastFile)
@@ -1138,8 +1148,7 @@ int File::readInt(void)
 
 	if (inRAM && fileImage)	
 	{
-		char *readAddress = (char*)fileImage+logicalPosition;
-		memcpy((char *)(&value),readAddress,sizeof(value));
+		readImage(logicalPosition,(MemoryPtr)&value,sizeof(value));
 		logicalPosition += sizeof(value);
 	}
 	else if (fastFile)
@@ -1177,8 +1186,7 @@ long File::readLong (void)
 
 	if (inRAM && fileImage)	
 	{
-		char *readAddress = (char*)fileImage+logicalPosition;
-		memcpy((char *)(&value),readAddress,sizeof(value));
+		readImage(logicalPosition,(MemoryPtr)&value,sizeof(value));
 		logicalPosition += sizeof(value);
 	}
 	else if (fastFile)
@@ -1229,8 +1237,7 @@ float File::readFloat( void )
 
 	if (inRAM && fileImage)	
 	{
-		char *readAddress = (char*)fileImage+logicalPosition;
-		memcpy((char *)(&value),readAddress,sizeof(value));
+		readImage(logicalPosition,(MemoryPtr)&value,sizeof(value));
 		logicalPosition += sizeof(value);
 	}
 	else if (fastFile)
@@ -1295,10 +1302,9 @@ long File::read (MemoryPtr buffer, long length)
 	
 	if (inRAM && fileImage)
 	{
-		char *readAddress = (char *)fileImage+logicalPosition;
-		memcpy((char *)buffer,readAddress,length);
-		logicalPosition += length;
-		return(length);
+		result = readImage(logicalPosition,buffer,length);
+		logicalPosition += result;
+		return(result);
 	}
 	else if (fastFile)
 	{
@@ -1367,7 +1373,7 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 			if ( logicalPosition > fileSize() )
 				return READ_PAST_EOF_ERR;
 
-			if( readAddress[i]=='\n' )
+			if ((logicalPosition < fileSize()) && (readAddress[i]=='\n'))
 				logicalPosition+=1;
 		}
 		else
@@ -1443,72 +1449,38 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 }
 
 //---------------------------------------------------------------------------
+// The line with its newline, and a 0 behind it. All of it is no more than maxLength
 long File::readLineEx (MemoryPtr buffer, long maxLength)
 {
-	long i = 0;
-	
+	if (!isOpen())
+	{
+		lastError = FILE_NOT_OPEN;
+		return 0;
+	}
+
+	const unsigned long start = logicalPosition;
+	long bytesRead = 0;
 	if (inRAM && fileImage)
-	{
-		if (isOpen())
-		{
-			unsigned char *readAddress = (unsigned char *)fileImage+logicalPosition;
-
-			while( i<maxLength && readAddress[i]!='\n' )
-				i++;
-
-			i++;									//Include Newline
-			memcpy( buffer, readAddress, i );
-
-			buffer[i++]=0;
-
-			logicalPosition+=(i-1);
-		}
-		else
-		{
-			lastError = FILE_NOT_OPEN;
-		}
-	}
+		bytesRead = readImage(start,buffer,maxLength - 1);
 	else if (fastFile)
-	{
-		long bytesread;
-		bytesread = fastFile->readFast(fastFileHandle,buffer,maxLength);
-
-		if (maxLength > bytesread)
-			maxLength = bytesread;
-
-		while ((i<maxLength) && (buffer[i]!='\n'))
-			i++;
-
-		i++;					//Include Newline
-		buffer[i++]=0;
-		logicalPosition += (i-1);
-
-		fastFile->seekFast(fastFileHandle,logicalPosition);
-	}
+		bytesRead = fastFile->readFast(fastFileHandle,buffer,maxLength - 1);
 	else
-	{
-		if (isOpen())
-		{
-			long bytesread = _read(handle,buffer,maxLength);
-			if( maxLength > bytesread )
-				maxLength=bytesread;
+		bytesRead = _read(handle,buffer,maxLength - 1);
 
-			while( i<maxLength && buffer[i]!='\n' )
-				i++;
+	long i = 0;
+	while ((i < bytesRead) && (buffer[i] != '\n'))
+		i++;
+	if (i < bytesRead)
+		i++;									//Include Newline
+	buffer[i] = 0;
 
-			i++;
-			buffer[i++]=0;
+	logicalPosition = start + i;
+	if (fastFile)
+		fastFile->seekFast(fastFileHandle,logicalPosition);
+	else if (!inRAM)
+		seek(logicalPosition);
 
-			logicalPosition+= (i-1);
-
-			seek(logicalPosition);
-		}
-		else
-		{
-			lastError = FILE_NOT_OPEN;
-		}
-	}
-	return i;
+	return i + 1;
 }
 
 //---------------------------------------------------------------------------

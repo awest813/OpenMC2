@@ -244,7 +244,7 @@ long TerrainTextures::init (const char *fileName, const char *baseName)
 			types[i].maskData = (MemoryPtr *)tileRAMHeap->Malloc(sizeof(MemoryPtr) * MC_MASK_NUM * MC_MAX_MIP_LEVELS);
 			gosASSERT(types[i].maskData != NULL);
 			
-			memset(types[i].maskData,0,sizeof(MemoryPtr) * MC_MASK_NUM);
+			memset(types[i].maskData,0,sizeof(MemoryPtr) * MC_MASK_NUM * MC_MAX_MIP_LEVELS);
 
 			long terrainTextureIndex = initTexture(i);
 			types[i].baseTXMIndex = terrainTextureIndex;

@@ -660,6 +660,8 @@ void execStdFileWrite (void) {
 	int fileHandle = ABLi_popInteger();
 	char* string = ABLi_popCharPtr();
 
+	if ((fileHandle < 0) || (fileHandle >= MAX_USER_FILES))
+		return;		// fileOpen gave -1
 	UserFile* userFile = UserFile::files[fileHandle];
 	if (userFile->inUse)
 		userFile->write(string);
@@ -671,6 +673,8 @@ void execStdFileClose (void) {
 
 	int fileHandle = ABLi_popInteger();
 
+	if ((fileHandle < 0) || (fileHandle >= MAX_USER_FILES))
+		return;
 	UserFile* userFile = UserFile::files[fileHandle];
 	if (userFile->inUse)
 		userFile->close();

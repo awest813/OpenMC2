@@ -2092,7 +2092,7 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 			if (ItemLocation == -1)
 				STOP(("Could Not Find Item %d on Mech",item));
 				
-			if (logisticsTable[ItemLocation].clearOut)
+			if ((ItemLocation != -1) && logisticsTable[ItemLocation].clearOut)
 			{
 				localMasterComponentList[item] = 0xff;
 			}

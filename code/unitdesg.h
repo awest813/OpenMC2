@@ -17,7 +17,7 @@
 #define	OBJ_ID_LAST_COMMANDER	499
 
 #define	OBJ_ID_FIRST_TEAM		500
-#define	OBJ_ID_LAST_TEAM		508
+#define	OBJ_ID_LAST_TEAM		507		// MAX_TEAMS is 8
 
 //#define	OBJ_ID_FIRST_GROUP
 #define PlayerId				500

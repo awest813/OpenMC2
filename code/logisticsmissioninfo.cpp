@@ -355,7 +355,7 @@ long LogisticsMissionInfo::load( FitIniFile& file )
 	if ( NO_ERR != campaignFile.open( fileName ) )
 	{
 		char errorStr[256];
-		snprintf(errorStr, sizeof(errorStr), "couldn't find file %s", path );
+		snprintf(errorStr, sizeof(errorStr), "couldn't find file %s", fileName );
 		return -1;
 	}
 

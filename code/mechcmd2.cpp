@@ -869,7 +869,10 @@ void __stdcall InitializeGameEngine()
 	gosResourceHandle = gos_OpenResourceDLL(program_files::find(RESOURCE_LIBRARY).c_str(), NULL, 0);
 
 	if(!gosResourceHandle) {
-        fprintf(stderr, "Error loading ResourseDLL (mc2res)\n");
+		// all texts of the game are in there
+		const std::string text = std::string(RESOURCE_LIBRARY) + " was not found or can't be loaded. It belongs next to the program.";
+		program_files::show_error("MechCommander 2", text.c_str());
+		exit(1);
 	}
 
 	//Check for enough SwapFile Space FIRST!!!
@@ -1177,7 +1180,12 @@ void __stdcall InitializeGameEngine()
 					{
 						bool result = FastFileInit(fileName);
 						if (!result)
-							STOP(("Unable to startup fastfiles.  Probably an old one in the directory!!"));
+						{
+							const std::string text = std::string(fileName) + " can't be read. It is damaged, not complete, or "
+								"from another version. Please copy or build the game data again.";
+							program_files::show_error("MechCommander 2", text.c_str());
+							exit(1);
+						}
 	
 						fileNum++;
 						snprintf(fastFileId, sizeof(fastFileId),"File%d",fileNum);

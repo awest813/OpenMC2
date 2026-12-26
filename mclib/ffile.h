@@ -33,6 +33,7 @@
 #define FASTFILE_VERSION_LZ		0xFADDECAF
 
 #define FASTFILE_ENTRY_TABLE_START 8 //sebi
+#define FASTFILE_DAMAGED		0xBADDECAF	// error of open()
 
 
 #pragma pack(1)

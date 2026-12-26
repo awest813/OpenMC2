@@ -54,7 +54,9 @@ struct TGAFileHeader
 
 #pragma pack()
 
-void tgaDecomp (MemoryPtr dest, MemoryPtr source, TGAFileHeader *tga_header);
+// Damaged data does not make them read or write past the ends
+void tgaDecomp (MemoryPtr dest, MemoryPtr source, size_t sourceSize, const TGAFileHeader *tga_header);
+MemoryPtr findImage (MemoryPtr buffer, size_t bufferSize, long width, long height, size_t &imageSize);
 
 void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height);
 void loadTGAMask (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height);

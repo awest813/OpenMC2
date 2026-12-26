@@ -517,7 +517,7 @@ void MC_TextureManager::clearArrays (void)
 	gvManager->reset();
 	rsManager->reset();
 
-            resetLightData();
+	resetLightData();
 }
 
 void MC_TextureManager::addRenderShape(DWORD nodeId, TG_RenderShape* render_shape, DWORD flags)

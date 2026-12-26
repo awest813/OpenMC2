@@ -146,6 +146,7 @@ class File
 		protected:
 
 			void setup (void);
+			long readImage (unsigned long pos, MemoryPtr buffer, long bytes);
 
 		public:
 
